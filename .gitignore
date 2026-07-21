@@ -5,3 +5,10 @@ __pycache__/
 .env
 *.log
 *.dbAccess Token.txt 
+# API Keys — NEVER commit these
+*.txt
+!requirements.txt
+!Access Token.txt
+!AgentGate API Key.txt
+Access Token.txt
+AgentGate API Key.txt
