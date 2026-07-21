@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentGate — Autonomous SOC</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0a0e17; color: #e0e0e0; padding: 20px; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #1a2a3a; padding-bottom: 15px; }
+        .header h1 { color: #00d4ff; font-size: 28px; letter-spacing: 2px; }
+        .header .status { display: flex; align-items: center; gap: 10px; }
+        .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #00ff88; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: #111927; border: 1px solid #1a2a3a; border-radius: 10px; padding: 15px; text-align: center; }
+        .stat-card .value { font-size: 28px; font-weight: bold; color: #00d4ff; }
+        .stat-card .label { font-size: 12px; color: #8899aa; margin-top: 5px; text-transform: uppercase; letter-spacing: 1px; }
+        .stat-card.critical .value { color: #ff4444; }
+        .stat-card.warning .value { color: #ffaa00; }
+        .stat-card.success .value { color: #00ff88; }
+        
+        .main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+        
+        .panel { background: #111927; border: 1px solid #1a2a3a; border-radius: 10px; padding: 15px; }
+        .panel h2 { font-size: 16px; color: #8899aa; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #1a2a3a; padding-bottom: 10px; }
+        
+        .incident-list { max-height: 400px; overflow-y: auto; }
+        .incident-item { padding: 10px; border-bottom: 1px solid #0d1a2a; display: flex; justify-content: space-between; align-items: center; }
+        .incident-item:hover { background: #0d1a2a; }
+        .incident-item .ip { font-family: monospace; color: #00d4ff; font-weight: bold; }
+        .incident-item .score { padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+        .score.low { background: #1a3a2a; color: #00ff88; }
+        .score.medium { background: #3a3a1a; color: #ffaa00; }
+        .score.high { background: #3a1a1a; color: #ff4444; }
+        .incident-item .action { font-size: 12px; color: #8899aa; }
+        .incident-item .time { font-size: 11px; color: #556677; }
+        
+        .mitre-badge { display: inline-block; background: #1a2a3a; padding: 2px 8px; border-radius: 4px; font-size: 11px; color: #8899aa; margin: 2px; }
+        
+        .reasoning-box { background: #0a0e17; border-radius: 6px; padding: 10px; font-size: 13px; color: #8899aa; max-height: 150px; overflow-y: auto; margin-top: 10px; }
+        
+        .empty-state { color: #556677; text-align: center; padding: 40px 0; font-size: 14px; }
+        
+        .approval-item { padding: 10px; border: 1px solid #2a3a4a; border-radius: 6px; margin-bottom: 10px; }
+        .approval-item .action { color: #ffaa00; font-weight: bold; }
+        
+        .btn { background: #1a2a3a; border: none; color: #e0e0e0; padding: 5px 15px; border-radius: 4px; cursor: pointer; }
+        .btn:hover { background: #2a3a4a; }
+        .btn.approve { background: #00d4ff; color: #0a0e17; }
+        .btn.approve:hover { background: #00b8e6; }
+        
+        @media (max-width: 768px) { .main-grid { grid-template-columns: 1fr; } }
+        
+        .log-input { display: flex; gap: 10px; margin-bottom: 15px; }
+        .log-input input { flex: 1; background: #0a0e17; border: 1px solid #1a2a3a; border-radius: 6px; padding: 10px; color: #e0e0e0; }
+        .log-input input::placeholder { color: #556677; }
+        .log-input button { background: #00d4ff; color: #0a0e17; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        .log-input button:hover { background: #00b8e6; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>🛡️ AgentGate</h1>
+    <div class="status">
+        <span class="status-dot"></span>
+        <span>Active</span>
+        <span style="color:#556677;margin-left:15px;">v1.0</span>
+    </div>
+</div>
+
+<!-- Stats -->
+<div class="stats-grid" id="statsGrid">
+    <div class="stat-card"><div class="value" id="totalIncidents">0</div><div class="label">Total Incidents</div></div>
+    <div class="stat-card critical"><div class="value" id="criticalAlerts">0</div><div class="label">Critical Alerts</div></div>
+    <div class="stat-card warning"><div class="value" id="pendingApprovals">0</div><div class="label">Pending Approvals</div></div>
+    <div class="stat-card success"><div class="value" id="modelAccuracy">90%</div><div class="label">Model Accuracy</div></div>
+</div>
+
+<!-- Main -->
+<div class="main-grid">
+    <div class="panel">
+        <h2>📊 Live Incident Feed</h2>
+        <div class="log-input">
+            <input type="text" id="logInput" placeholder="Paste an auth.log line or attack log..." />
+            <button onclick="sendLog()">Process</button>
+        </div>
+        <div class="incident-list" id="incidentList">
+            <div class="empty-state">Waiting for incidents...</div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>🧠 LLM Reasoning</h2>
+        <div id="reasoningPanel">
+            <div class="empty-state">Select an incident to view reasoning</div>
+        </div>
+    </div>
+</div>
+
+<!-- MITRE Panel -->
+<div style="margin-top:20px; display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+    <div class="panel">
+        <h2>🔐 Pending Approvals</h2>
+        <div id="approvalList">
+            <div class="empty-state">No pending approvals</div>
+        </div>
+    </div>
+    <div class="panel">
+        <h2>📈 MITRE ATT&CK Map</h2>
+        <div id="mitrePanel">
+            <div class="empty-state">No threats mapped yet</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const socket = io();
+    let incidents = [];
+
+    // ── Socket Events ────────────────────────────────────────────────────
+    socket.on('connect', () => {
+        console.log('Connected to AgentGate');
+        socket.emit('request_stats');
+    });
+
+    socket.on('stats_update', (data) => {
+        document.getElementById('totalIncidents').textContent = data.total_incidents || 0;
+        document.getElementById('criticalAlerts').textContent = data.alert_count || 0;
+        document.getElementById('pendingApprovals').textContent = (data.pending_approvals || []).length;
+        document.getElementById('modelAccuracy').textContent = (data.feedback?.accuracy || 0.9 * 100).toFixed(0) + '%';
+    });
+
+    socket.on('new_incident', (data) => {
+        incidents.unshift(data);
+        renderIncidents();
+        updateStats();
+        if (data.llm?.reasoning) {
+            document.getElementById('reasoningPanel').innerHTML = `
+                <div style="font-size:13px;color:#8899aa;">
+                    <strong style="color:#00d4ff;">${data.llm.classification || 'SUSPICIOUS'}</strong>
+                    <p style="margin-top:8px;">${data.llm.reasoning || 'No reasoning available'}</p>
+                    ${data.llm.risk_score ? `<span class="mitre-badge">Risk: ${data.llm.risk_score}/100</span>` : ''}
+                </div>
+            `;
+        }
+    });
+
+    // ── Render Incidents ────────────────────────────────────────────────
+    function renderIncidents() {
+        const container = document.getElementById('incidentList');
+        if (incidents.length === 0) {
+            container.innerHTML = '<div class="empty-state">Waiting for incidents...</div>';
+            return;
+        }
+
+        let html = '';
+        incidents.slice(0, 50).forEach((inc, idx) => {
+            const score = inc.correlation_score || 0;
+            const scoreClass = score < 30 ? 'low' : (score < 60 ? 'medium' : 'high');
+            const time = new Date(inc.timestamp).toLocaleTimeString();
+            const mitre = inc.llm?.mitre_technique || inc.llm?.mitre_tactic || 'Unknown';
+            
+            html += `
+                <div class="incident-item" onclick="showReasoning(${idx})">
+                    <div>
+                        <span class="ip">${inc.event?.source_ip || 'Unknown'}</span>
+                        <span style="color:#556677;font-size:12px;margin-left:10px;">${inc.event?.event_type || 'Unknown'}</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span class="score ${scoreClass}">${score}</span>
+                        <span class="action">${inc.action || 'Unknown'}</span>
+                        <span class="time">${time}</span>
+                    </div>
+                </div>
+            `;
+        });
+        container.innerHTML = html;
+    }
+
+    function showReasoning(idx) {
+        const inc = incidents[idx];
+        const panel = document.getElementById('reasoningPanel');
+        if (!inc.llm?.reasoning) {
+            panel.innerHTML = '<div class="empty-state">No LLM reasoning available for this incident</div>';
+            return;
+        }
+        panel.innerHTML = `
+            <div style="font-size:13px;color:#8899aa;">
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                    <span class="mitre-badge" style="background:#1a3a2a;color:#00ff88;">${inc.llm.classification || 'SUSPICIOUS'}</span>
+                    <span class="mitre-badge">${inc.llm.mitre_technique || 'Unknown'}</span>
+                    <span class="mitre-badge">${inc.llm.mitre_tactic || 'Unknown'}</span>
+                    ${inc.llm.risk_score ? `<span class="mitre-badge" style="background:#2a3a4a;">Risk: ${inc.llm.risk_score}/100</span>` : ''}
+                </div>
+                <p><strong style="color:#e0e0e0;">Reasoning:</strong> ${inc.llm.reasoning}</p>
+                ${inc.divergence_flag ? '<p style="color:#ffaa00;margin-top:8px;">⚠️ LLM vs Correlation divergence detected</p>' : ''}
+            </div>
+        `;
+    }
+
+    // ── Send Log ────────────────────────────────────────────────────────
+    function sendLog() {
+        const input = document.getElementById('logInput');
+        const log = input.value.trim();
+        if (!log) return;
+
+        fetch('/api/process_log', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ log_line: log, source: 'auth.log' })
+        })
+        .then(res => res.json())
+        .then(data => {
+            incidents.unshift(data);
+            renderIncidents();
+            updateStats();
+            input.value = '';
+        })
+        .catch(err => console.error('Error:', err));
+    }
+
+    // ── Update Stats ────────────────────────────────────────────────────
+    function updateStats() {
+        fetch('/api/stats')
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('totalIncidents').textContent = data.total_incidents || 0;
+                document.getElementById('criticalAlerts').textContent = data.alert_count || 0;
+                document.getElementById('pendingApprovals').textContent = (data.pending_approvals || []).length;
+                document.getElementById('modelAccuracy').textContent = (data.feedback?.accuracy || 0.9 * 100).toFixed(0) + '%';
+            })
+            .catch(err => console.error('Stats error:', err));
+    }
+
+    // Enter key for log input
+    document.getElementById('logInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') sendLog();
+    });
+
+    // Initial fetch
+    fetch('/api/stats')
+        .then(res => res.json())
+        .then(data => {
+            if (data.incident_history) {
+                incidents = data.incident_history;
+                renderIncidents();
+            }
+        })
+        .catch(() => {});
+</script>
+</body>
+</html>
