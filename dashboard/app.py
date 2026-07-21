@@ -1,48 +1,4 @@
-"""
-AgentGate — Dashboard (Simplified)
-"""
-
-import os
-import sys
-from datetime import datetime
-
-from flask import Flask, render_template, request, jsonify
-from flask_cors import CORS
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Import modules directly
-from event_severity import parse_auth_log
-from correlation_engine import CorrelationEngine
-from threat_intel import ThreatIntel
-from risk_bands import get_band
-from enforcement_engine import EnforcementEngine
-
-app = Flask(__name__)
-app.config['SECRET_KEY'] = 'agentgate-key'
-CORS(app)
-
-# Initialize components
-correlation_engine = CorrelationEngine()
-threat_intel = ThreatIntel()
-enforcement_engine = EnforcementEngine(environment="cloud")
-
-incident_history = []
-counter = 0
-
-
-@app.route('/')
-def index():
-    return render_template('index.html')
-
-
-@app.route('/api/stats')
-def stats():
-    return jsonify({
-        'total_incidents': len(incident_history),
-        'incident_history': incident_history[-50:]
-    })
-
+# ... (keep everything before process_log the same)
 
 @app.route('/api/process_log', methods=['POST'])
 def process_log():
@@ -82,7 +38,16 @@ def process_log():
             needs_approval=band_result.needs_human_approval
         )
         
-        # 6. Build result
+        # 6. MITRE Mapping (simplified)
+        mitre_map = {
+            'SSH_BRUTE_FORCE': {'technique': 'T1110', 'tactic': 'Credential Access'},
+            'PORT_SCAN': {'technique': 'T1046', 'tactic': 'Discovery'},
+            'SQL_INJECTION': {'technique': 'T1190', 'tactic': 'Initial Access'},
+            'MALICIOUS_WEB_REQUEST': {'technique': 'T1190', 'tactic': 'Initial Access'},
+        }
+        mitre = mitre_map.get(event.event_type, {'technique': 'Unknown', 'tactic': 'Unknown'})
+        
+        # 7. Build result with MITRE
         counter += 1
         result = {
             'status': 'processed',
@@ -100,6 +65,10 @@ def process_log():
                 'message': enforcement_result.message
             },
             'known_malicious': known_malicious,
+            'mitre_technique': mitre['technique'],
+            'mitre_tactic': mitre['tactic'],
+            'llm_reasoning': f"Detected {event.event_type} from {event.source_ip} with risk score {correlation_score}",
+            'outcome': None,  # To be filled later
             'timestamp': datetime.now().isoformat()
         }
         
@@ -113,15 +82,4 @@ def process_log():
             'trace': traceback.format_exc()
         }), 500
 
-
-@app.route('/api/clear', methods=['POST'])
-def clear():
-    global incident_history, counter
-    incident_history.clear()
-    counter = 0
-    return jsonify({'success': True})
-
-
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port, debug=False)
+# ... (keep the rest the same)
