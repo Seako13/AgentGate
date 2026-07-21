@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentGate — Dashboard</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-logo"><span class="logo-icon">🛡️</span><span class="logo-text">AgentGate</span></div>
+            <ul class="nav-links">
+                <li><a href="../index.html">Home</a></li>
+                <li><a href="dashboard.html" class="active">Dashboard</a></li>
+                <li><a href="incidents.html">Incidents</a></li>
+                <li><a href="mitre.html">MITRE Map</a></li>
+                <li><a href="threat-intel.html">Threat Intel</a></li>
+                <li><a href="feedback.html">Feedback</a></li>
+                <li><a href="settings.html">Settings</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h1>📊 Live Dashboard</h1>
+
+        <div class="stats-grid" id="statsGrid">
+            <div class="stat-card"><div class="value" id="totalIncidents">0</div><div class="label">Total Incidents</div></div>
+            <div class="stat-card critical"><div class="value" id="criticalAlerts">0</div><div class="label">Critical Alerts</div></div>
+            <div class="stat-card warning"><div class="value" id="containAlerts">0</div><div class="label">Contain Actions</div></div>
+            <div class="stat-card purple"><div class="value" id="honeypotCount">0</div><div class="label">Honeypot Routes</div></div>
+            <div class="stat-card success"><div class="value" id="modelAccuracy">90%</div><div class="label">Model Accuracy</div></div>
+        </div>
+
+        <div class="log-input">
+            <input type="text" id="logInput" placeholder="Paste auth.log line here..." />
+            <button onclick="sendLog()">Process</button>
+            <button class="btn-bulk" onclick="sendBulkAttack()">SSH Brute (10x)</button>
+            <button class="btn-clear" onclick="clearAll()">Clear</button>
+        </div>
+
+        <div class="main-grid">
+            <div class="panel">
+                <h2>📋 Incident Feed</h2>
+                <div id="incidentList"><div class="empty">Waiting for incidents...</div></div>
+            </div>
+            <div>
+                <div class="panel">
+                    <h2>🧠 MITRE ATT&CK Map</h2>
+                    <div id="mitreList"><div class="empty">No threats mapped yet</div></div>
+                </div>
+                <div class="panel" style="margin-top:20px;">
+                    <h2>📈 Risk Timeline</h2>
+                    <div class="chart-container"><canvas id="riskChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="detail-panel" id="detailPanel">
+            <h3>🔍 Incident Details</h3>
+            <div id="detailContent"></div>
+        </div>
+    </div>
+
+    <script src="../js/dashboard.js"></script>
+</body>
+</html>

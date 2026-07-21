@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentGate — MITRE Map</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-logo"><span class="logo-icon">🛡️</span><span class="logo-text">AgentGate</span></div>
+            <ul class="nav-links">
+                <li><a href="../index.html">Home</a></li>
+                <li><a href="dashboard.html">Dashboard</a></li>
+                <li><a href="incidents.html">Incidents</a></li>
+                <li><a href="mitre.html" class="active">MITRE Map</a></li>
+                <li><a href="threat-intel.html">Threat Intel</a></li>
+                <li><a href="feedback.html">Feedback</a></li>
+                <li><a href="settings.html">Settings</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h1>🧠 MITRE ATT&CK Mapping</h1>
+        <p style="color:#8899aa;">Threats mapped to industry-standard tactics and techniques</p>
+
+        <div class="mitre-matrix" id="mitreMatrix">
+            <div class="empty">No threats mapped yet</div>
+        </div>
+    </div>
+
+    <script src="../js/mitre.js"></script>
+</body>
+</html>
