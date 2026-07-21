@@ -1,29 +1,54 @@
 """
-AgentGate — Dashboard (Cloud-Ready)
+AgentGate — Backend API Server (Serves Mercedes F1 Frontend)
 """
 
 import os
 import sys
 from datetime import datetime
-
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, send_from_directory, request, jsonify
 from flask_cors import CORS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# ── Initialize Flask FIRST ──────────────────────────────────────────────
+# ── Initialize Flask ──────────────────────────────────────────────────────
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'agentgate-key')
 CORS(app)
 
-# ── Import AgentGate modules AFTER app is created ──────────────────────
+# ── Serve the New Frontend ──────────────────────────────────────────────
+
+@app.route('/')
+def serve_index():
+    """Serve the main Mercedes F1 homepage."""
+    return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
+
+
+@app.route('/css/<path:path>')
+def serve_css(path):
+    """Serve CSS files."""
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
+
+
+@app.route('/js/<path:path>')
+def serve_js(path):
+    """Serve JavaScript files."""
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
+
+
+@app.route('/pages/<path:path>')
+def serve_pages(path):
+    """Serve HTML pages."""
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+
+
+# ── Import AgentGate Modules ──────────────────────────────────────────────
 from event_severity import parse_auth_log
 from correlation_engine import CorrelationEngine
 from threat_intel import ThreatIntel
 from risk_bands import get_band
 from enforcement_engine import EnforcementEngine
 
-# ── Initialize components ────────────────────────────────────────────────
+# ── Initialize Components ────────────────────────────────────────────────
 correlation_engine = CorrelationEngine()
 threat_intel = ThreatIntel()
 enforcement_engine = EnforcementEngine(environment="cloud")
@@ -32,12 +57,7 @@ incident_history = []
 counter = 0
 
 
-# ── Routes ──────────────────────────────────────────────────────────────
-
-@app.route('/')
-def index():
-    return render_template('index.html')
-
+# ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
 def stats():
@@ -85,7 +105,7 @@ def process_log():
             needs_approval=band_result.needs_human_approval
         )
         
-        # 6. MITRE Mapping (simplified)
+        # 6. MITRE Mapping
         mitre_map = {
             'SSH_BRUTE_FORCE': {'technique': 'T1110', 'tactic': 'Credential Access'},
             'PORT_SCAN': {'technique': 'T1046', 'tactic': 'Discovery'},
