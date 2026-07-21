@@ -1,4 +1,51 @@
-# ... (keep everything before process_log the same)
+"""
+AgentGate — Dashboard (Cloud-Ready)
+"""
+
+import os
+import sys
+from datetime import datetime
+
+from flask import Flask, render_template, request, jsonify
+from flask_cors import CORS
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# ── Initialize Flask FIRST ──────────────────────────────────────────────
+app = Flask(__name__)
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'agentgate-key')
+CORS(app)
+
+# ── Import AgentGate modules AFTER app is created ──────────────────────
+from event_severity import parse_auth_log
+from correlation_engine import CorrelationEngine
+from threat_intel import ThreatIntel
+from risk_bands import get_band
+from enforcement_engine import EnforcementEngine
+
+# ── Initialize components ────────────────────────────────────────────────
+correlation_engine = CorrelationEngine()
+threat_intel = ThreatIntel()
+enforcement_engine = EnforcementEngine(environment="cloud")
+
+incident_history = []
+counter = 0
+
+
+# ── Routes ──────────────────────────────────────────────────────────────
+
+@app.route('/')
+def index():
+    return render_template('index.html')
+
+
+@app.route('/api/stats')
+def stats():
+    return jsonify({
+        'total_incidents': len(incident_history),
+        'incident_history': incident_history[-50:]
+    })
+
 
 @app.route('/api/process_log', methods=['POST'])
 def process_log():
@@ -47,7 +94,7 @@ def process_log():
         }
         mitre = mitre_map.get(event.event_type, {'technique': 'Unknown', 'tactic': 'Unknown'})
         
-        # 7. Build result with MITRE
+        # 7. Build result
         counter += 1
         result = {
             'status': 'processed',
@@ -68,7 +115,7 @@ def process_log():
             'mitre_technique': mitre['technique'],
             'mitre_tactic': mitre['tactic'],
             'llm_reasoning': f"Detected {event.event_type} from {event.source_ip} with risk score {correlation_score}",
-            'outcome': None,  # To be filled later
+            'outcome': None,
             'timestamp': datetime.now().isoformat()
         }
         
@@ -82,4 +129,15 @@ def process_log():
             'trace': traceback.format_exc()
         }), 500
 
-# ... (keep the rest the same)
+
+@app.route('/api/clear', methods=['POST'])
+def clear():
+    global incident_history, counter
+    incident_history.clear()
+    counter = 0
+    return jsonify({'success': True})
+
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port, debug=False)
