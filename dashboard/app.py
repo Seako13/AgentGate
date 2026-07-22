@@ -202,6 +202,8 @@ def process_log():
             'llm_risk_score': llm_risk_score,
             'honeypot_reason': honeypot_reason,
             'outcome': None,
+            'approved': False,
+            'notes': [],
             'timestamp': datetime.now().isoformat()
         }
         
@@ -222,6 +224,112 @@ def clear():
     incident_history.clear()
     counter = 0
     return jsonify({'success': True})
+
+
+# ── Incident Management APIs ─────────────────────────────────────────────
+
+@app.route('/api/validate', methods=['POST'])
+def validate_incident():
+    try:
+        data = request.get_json()
+        incident_id = data.get('incident_id')
+        outcome = data.get('outcome')
+        
+        for inc in incident_history:
+            if inc.get('incident_id') == incident_id:
+                inc['outcome'] = outcome
+                return jsonify({'success': True, 'incident': inc})
+        
+        return jsonify({'error': 'Incident not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/resolve', methods=['POST'])
+def resolve_incident():
+    try:
+        data = request.get_json()
+        incident_id = data.get('incident_id')
+        
+        for inc in incident_history:
+            if inc.get('incident_id') == incident_id:
+                inc['resolved'] = True
+                inc['resolved_at'] = datetime.now().isoformat()
+                return jsonify({'success': True, 'incident': inc})
+        
+        return jsonify({'error': 'Incident not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/note', methods=['POST'])
+def add_note():
+    try:
+        data = request.get_json()
+        incident_id = data.get('incident_id')
+        note = data.get('note')
+        
+        for inc in incident_history:
+            if inc.get('incident_id') == incident_id:
+                if 'notes' not in inc:
+                    inc['notes'] = []
+                inc['notes'].append({
+                    'text': note,
+                    'timestamp': datetime.now().isoformat()
+                })
+                return jsonify({'success': True, 'incident': inc})
+        
+        return jsonify({'error': 'Incident not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/approve', methods=['POST'])
+def approve_action():
+    try:
+        data = request.get_json()
+        incident_id = data.get('incident_id')
+        
+        for inc in incident_history:
+            if inc.get('incident_id') == incident_id:
+                inc['approved'] = True
+                inc['approved_at'] = datetime.now().isoformat()
+                return jsonify({'success': True, 'incident': inc})
+        
+        return jsonify({'error': 'Incident not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/pending_approvals', methods=['GET'])
+def get_pending_approvals():
+    try:
+        pending = []
+        for inc in incident_history:
+            if inc.get('action') == 'ISOLATE_OR_HONEYPOT' and not inc.get('approved', False):
+                pending.append({
+                    'id': inc.get('incident_id'),
+                    'action': inc.get('action'),
+                    'target': inc.get('event', {}).get('source_ip', 'Unknown'),
+                    'risk_score': inc.get('correlation_score', 0)
+                })
+        return jsonify(pending)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/deny/<approval_id>', methods=['POST'])
+def deny_action(approval_id):
+    try:
+        for inc in incident_history:
+            if inc.get('incident_id') == approval_id:
+                inc['approved'] = False
+                inc['denied_at'] = datetime.now().isoformat()
+                return jsonify({'success': True, 'incident': inc})
+        
+        return jsonify({'error': 'Incident not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 if __name__ == '__main__':

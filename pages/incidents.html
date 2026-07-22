@@ -5,6 +5,61 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AgentGate — Incidents</title>
     <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .action-buttons {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .action-buttons button {
+            padding: 4px 12px;
+            border-radius: 4px;
+            border: none;
+            font-size: 11px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .btn-tp { background: #00ff88; color: #0a0a0a; }
+        .btn-tp:hover { transform: scale(1.05); }
+        .btn-fp { background: #ff4444; color: #fff; }
+        .btn-fp:hover { transform: scale(1.05); }
+        .btn-fn { background: #ffaa00; color: #0a0a0a; }
+        .btn-fn:hover { transform: scale(1.05); }
+        .btn-resolve { background: #00d4ff; color: #0a0a0a; }
+        .btn-resolve:hover { transform: scale(1.05); }
+        .btn-approve { background: #aa66ff; color: #fff; }
+        .btn-approve:hover { transform: scale(1.05); }
+        .status-badge {
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .status-validated { background: rgba(0,255,136,0.2); color: #00ff88; }
+        .status-pending { background: rgba(255,170,0,0.2); color: #ffaa00; }
+        .status-resolved { background: rgba(0,212,255,0.2); color: #00d4ff; }
+        .note-input {
+            display: none;
+            margin-top: 5px;
+        }
+        .note-input input {
+            padding: 4px 8px;
+            border-radius: 4px;
+            border: 1px solid #1a2a3a;
+            background: #0a0e17;
+            color: #e0e0e0;
+            width: 200px;
+        }
+        .note-input button {
+            padding: 4px 12px;
+            border-radius: 4px;
+            border: none;
+            background: #00d4ff;
+            color: #0a0a0a;
+            cursor: pointer;
+        }
+    </style>
 </head>
 <body>
     <nav class="navbar">
@@ -27,27 +82,34 @@
 
     <div class="container">
         <h1>📋 All Incidents</h1>
-        <p style="color:#8899aa;">Full history of all detected threats</p>
+        <p style="color:#8899aa;">Validate, resolve, and take action on security incidents</p>
+
+        <!-- Pending Approvals -->
+        <div class="panel" style="margin-bottom:20px;border-color:#aa66ff;">
+            <h2>⏳ Pending Approvals</h2>
+            <div id="pendingApprovals"><div class="empty">No pending approvals</div></div>
+        </div>
 
         <div class="table-container">
             <table>
                 <thead>
-    			<tr>
-       			<th>ID</th>
-       			<th>Source IP</th>
-      			<th>Type</th>
-        		<th>Risk Score</th>
-        		<th>Band</th>
-        		<th>Action</th>
-        		<th>MITRE</th>
-       			<th>Known Malicious</th>
-        		<th>LLM Status</th>
-        		<th>Timestamp</th>
-   		</tr>
-	</thead>
-	<tbody id="incidentTable">
-    		<tr><td colspan="10" class="empty">No incidents recorded yet</td></tr>
-	</tbody>
+                    <tr>
+                        <th>ID</th>
+                        <th>Source IP</th>
+                        <th>Type</th>
+                        <th>Risk Score</th>
+                        <th>Band</th>
+                        <th>Action</th>
+                        <th>MITRE</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                        <th>Notes</th>
+                        <th>Timestamp</th>
+                    </tr>
+                </thead>
+                <tbody id="incidentTable">
+                    <tr><td colspan="11" class="empty">No incidents recorded yet</td></tr>
+                </tbody>
             </table>
         </div>
     </div>

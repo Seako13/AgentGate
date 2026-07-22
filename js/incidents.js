@@ -1,50 +1,201 @@
-// AgentGate — Incidents Page
+// AgentGate — Incidents Page (Full Interactive)
 
 const API_URL = window.location.origin;
+let incidents = [];
+let pendingApprovals = [];
 
 async function loadIncidents() {
     try {
+        // Load incidents
         const response = await fetch(`${API_URL}/api/stats`);
         const data = await response.json();
-        const incidents = data.incident_history || [];
+        incidents = data.incident_history || [];
         
-        const tableBody = document.getElementById('incidentTable');
+        // Load pending approvals
+        const approvalResponse = await fetch(`${API_URL}/api/pending_approvals`);
+        pendingApprovals = await approvalResponse.json();
         
-        if (incidents.length === 0) {
-            tableBody.innerHTML = '<tr><td colspan="10" class="empty">No incidents recorded yet</td></tr>';
-            return;
-        }
-        
-        let html = '';
-        incidents.slice().reverse().forEach(inc => {
-            const score = inc.correlation_score || 0;
-            const band = inc.band || 'N/A';
-            const action = inc.action || 'N/A';
-            const knownMalicious = inc.known_malicious ? 'Yes' : 'No';
-            const mitre = inc.mitre_technique || 'N/A';
-            const timestamp = inc.timestamp ? new Date(inc.timestamp).toLocaleString() : 'N/A';
-            const llmStatus = inc.llm_reasoning && !inc.llm_reasoning.includes('No LLM') ? 'Real' : 'Simulated';
-            
-            html += `
-                <tr>
-                    <td><strong>${inc.incident_id || 'N/A'}</strong></td>
-                    <td><span style="color:#00d4ff;font-weight:bold;">${inc.event?.source_ip || 'Unknown'}</span></td>
-                    <td>${inc.event?.event_type || 'Unknown'}</td>
-                    <td><span class="score ${score < 30 ? 'low' : (score < 60 ? 'medium' : 'high')}">${score}</span></td>
-                    <td>${band}</td>
-                    <td>${action}</td>
-                    <td>${mitre}</td>
-                    <td>${knownMalicious}</td>
-                    <td>${llmStatus}</td>
-                    <td style="font-size:11px;color:#556677;">${timestamp}</td>
-                </tr>
-            `;
-        });
-        
-        tableBody.innerHTML = html;
+        renderIncidents();
+        renderPendingApprovals();
     } catch (error) {
-        console.error('Error loading incidents:', error);
-        document.getElementById('incidentTable').innerHTML = '<tr><td colspan="10" class="empty">Error loading incidents</td></tr>';
+        console.error('Error loading data:', error);
+    }
+}
+
+function renderIncidents() {
+    const tableBody = document.getElementById('incidentTable');
+    
+    if (incidents.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="11" class="empty">No incidents recorded yet</td></tr>';
+        return;
+    }
+    
+    let html = '';
+    incidents.slice().reverse().forEach(inc => {
+        const score = inc.correlation_score || 0;
+        const band = inc.band || 'N/A';
+        const action = inc.action || 'N/A';
+        const mitre = inc.mitre_technique || 'N/A';
+        const timestamp = inc.timestamp ? new Date(inc.timestamp).toLocaleString() : 'N/A';
+        const status = inc.outcome || 'pending';
+        const statusClass = status === 'TRUE_POSITIVE' ? 'status-validated' : (status === 'FALSE_POSITIVE' ? 'status-pending' : (status === 'resolved' ? 'status-resolved' : 'status-pending'));
+        const statusLabel = status === 'TRUE_POSITIVE' ? '✅ Validated' : (status === 'FALSE_POSITIVE' ? '❌ False' : (status === 'resolved' ? '🔒 Resolved' : '⏳ Pending'));
+        const notes = inc.notes || '';
+        
+        html += `
+            <tr id="row-${inc.incident_id}">
+                <td><strong>${inc.incident_id || 'N/A'}</strong></td>
+                <td><span style="color:#00d4ff;font-weight:bold;">${inc.event?.source_ip || 'Unknown'}</span></td>
+                <td>${inc.event?.event_type || 'Unknown'}</td>
+                <td><span class="score ${score < 30 ? 'low' : (score < 60 ? 'medium' : 'high')}">${score}</span></td>
+                <td>${band}</td>
+                <td>${action}</td>
+                <td>${mitre}</td>
+                <td><span class="status-badge ${statusClass}">${statusLabel}</span></td>
+                <td>
+                    <div class="action-buttons">
+                        ${!inc.outcome ? `
+                            <button class="btn-tp" onclick="validateIncident('${inc.incident_id}', 'TRUE_POSITIVE')">TP</button>
+                            <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">FP</button>
+                            <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">FN</button>
+                        ` : ''}
+                        ${inc.outcome ? `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>` : ''}
+                        ${inc.action === 'ISOLATE_OR_HONEYPOT' && !inc.approved ? `<button class="btn-approve" onclick="approveAction('${inc.incident_id}')">Approve</button>` : ''}
+                    </div>
+                </td>
+                <td>
+                    <div style="display:flex;flex-direction:column;gap:4px;">
+                        <div style="font-size:11px;color:#8899aa;">${notes || 'No notes'}</div>
+                        <div style="display:flex;gap:4px;">
+                            <input type="text" id="note-${inc.incident_id}" placeholder="Add note..." style="padding:4px 8px;border-radius:4px;border:1px solid #1a2a3a;background:#0a0e17;color:#e0e0e0;font-size:11px;width:120px;">
+                            <button onclick="addNote('${inc.incident_id}')" style="padding:2px 8px;border-radius:4px;border:none;background:#00d4ff;color:#0a0a0a;cursor:pointer;font-size:10px;">Add</button>
+                        </div>
+                    </div>
+                </td>
+                <td style="font-size:11px;color:#556677;">${timestamp}</td>
+            </tr>
+        `;
+    });
+    
+    tableBody.innerHTML = html;
+}
+
+function renderPendingApprovals() {
+    const container = document.getElementById('pendingApprovals');
+    
+    if (!pendingApprovals || pendingApprovals.length === 0) {
+        container.innerHTML = '<div class="empty">No pending approvals</div>';
+        return;
+    }
+    
+    let html = '';
+    pendingApprovals.forEach(approval => {
+        html += `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #0d0d0d;">
+                <div>
+                    <span style="color:#aa66ff;font-weight:bold;">${approval.action}</span>
+                    <span style="color:#8899aa;font-size:12px;margin-left:10px;">Target: ${approval.target}</span>
+                    <span style="color:#8899aa;font-size:12px;margin-left:10px;">Risk: ${approval.risk_score}</span>
+                </div>
+                <div>
+                    <button class="btn-approve" onclick="approvePending('${approval.id}')" style="padding:4px 16px;border-radius:4px;border:none;background:#aa66ff;color:#fff;cursor:pointer;">Approve</button>
+                    <button onclick="denyPending('${approval.id}')" style="padding:4px 16px;border-radius:4px;border:none;background:#ff4444;color:#fff;cursor:pointer;">Deny</button>
+                </div>
+            </div>
+        `;
+    });
+    
+    container.innerHTML = html;
+}
+
+// ── Validate Incident ──────────────────────────────────────────────────
+async function validateIncident(incidentId, outcome) {
+    const response = await fetch(`${API_URL}/api/validate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ incident_id: incidentId, outcome: outcome })
+    });
+    
+    if (response.ok) {
+        loadIncidents();
+    } else {
+        alert('Error validating incident');
+    }
+}
+
+// ── Resolve Incident ──────────────────────────────────────────────────
+async function resolveIncident(incidentId) {
+    const response = await fetch(`${API_URL}/api/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ incident_id: incidentId })
+    });
+    
+    if (response.ok) {
+        loadIncidents();
+    } else {
+        alert('Error resolving incident');
+    }
+}
+
+// ── Approve Action ────────────────────────────────────────────────────
+async function approveAction(incidentId) {
+    const response = await fetch(`${API_URL}/api/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ incident_id: incidentId })
+    });
+    
+    if (response.ok) {
+        loadIncidents();
+    } else {
+        alert('Error approving action');
+    }
+}
+
+// ── Approve Pending ──────────────────────────────────────────────────
+async function approvePending(approvalId) {
+    const response = await fetch(`${API_URL}/api/approve/${approvalId}`, {
+        method: 'POST'
+    });
+    
+    if (response.ok) {
+        loadIncidents();
+    } else {
+        alert('Error approving');
+    }
+}
+
+// ── Deny Pending ─────────────────────────────────────────────────────
+async function denyPending(approvalId) {
+    const response = await fetch(`${API_URL}/api/deny/${approvalId}`, {
+        method: 'POST'
+    });
+    
+    if (response.ok) {
+        loadIncidents();
+    } else {
+        alert('Error denying');
+    }
+}
+
+// ── Add Note ──────────────────────────────────────────────────────────
+async function addNote(incidentId) {
+    const input = document.getElementById(`note-${incidentId}`);
+    const note = input.value.trim();
+    if (!note) return;
+    
+    const response = await fetch(`${API_URL}/api/note`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ incident_id: incidentId, note: note })
+    });
+    
+    if (response.ok) {
+        input.value = '';
+        loadIncidents();
+    } else {
+        alert('Error adding note');
     }
 }
 
