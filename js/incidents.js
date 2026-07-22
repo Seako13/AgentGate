@@ -16,15 +16,14 @@ async function loadIncidents() {
         }
         
         let html = '';
-        // Display most recent first
         incidents.slice().reverse().forEach(inc => {
             const score = inc.correlation_score || 0;
             const band = inc.band || 'N/A';
             const action = inc.action || 'N/A';
-            const knownMalicious = inc.known_malicious ? '✅ Yes' : '❌ No';
+            const knownMalicious = inc.known_malicious ? 'Yes' : 'No';
             const mitre = inc.mitre_technique || 'N/A';
             const timestamp = inc.timestamp ? new Date(inc.timestamp).toLocaleString() : 'N/A';
-            const llmStatus = inc.llm_reasoning && !inc.llm_reasoning.includes('No LLM') ? '✅' : '⚠️';
+            const llmStatus = inc.llm_reasoning && !inc.llm_reasoning.includes('No LLM') ? 'Real' : 'Simulated';
             
             html += `
                 <tr>

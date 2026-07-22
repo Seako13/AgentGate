@@ -25,14 +25,14 @@ async function loadFeedback() {
         const validated = incidents.filter(i => i.outcome);
         
         if (validated.length === 0) {
-            container.innerHTML = '<div class="empty">No incidents validated yet</div>';
+            container.innerHTML = '<div class="empty">No incidents validated yet. Click a row in the Incidents page to validate.</div>';
             return;
         }
         
         let html = '';
         validated.slice().reverse().forEach(inc => {
             const outcomeClass = inc.outcome === 'TRUE_POSITIVE' ? 'tp' : (inc.outcome === 'FALSE_POSITIVE' ? 'fp' : 'fn');
-            const outcomeLabel = inc.outcome === 'TRUE_POSITIVE' ? '✅ True Positive' : (inc.outcome === 'FALSE_POSITIVE' ? '❌ False Positive' : '⚠️ False Negative');
+            const outcomeLabel = inc.outcome === 'TRUE_POSITIVE' ? 'True Positive' : (inc.outcome === 'FALSE_POSITIVE' ? 'False Positive' : 'False Negative');
             html += `
                 <div class="feedback-item">
                     <span>${inc.incident_id} — ${inc.event?.source_ip}</span>

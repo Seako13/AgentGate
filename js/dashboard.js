@@ -1,4 +1,4 @@
-// AgentGate — Dashboard JS (Complete)
+// AgentGate — Dashboard JS (Complete with LLM Reasoning)
 
 let incidents = [];
 let riskChart = null;
@@ -67,11 +67,15 @@ function showDetail(idx) {
     
     panel.style.display = 'block';
     
-    // Check if LLM was actually called
+    // Determine LLM status
     const llmReasoning = inc.llm_reasoning || 'No reasoning available';
     const isLLMReal = inc.llm_reasoning && !inc.llm_reasoning.includes('No LLM reasoning');
     const llmBadge = isLLMReal ? '✅ Real LLM' : '⚠️ Simulated';
     const llmColor = isLLMReal ? '#00ff88' : '#ffaa00';
+    
+    // Determine honeypot status
+    const honeypotReason = inc.honeypot_reason || 'Not applicable';
+    const showHoneypot = honeypotReason && honeypotReason !== 'Not applicable';
     
     content.innerHTML = `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:15px;">
@@ -83,24 +87,45 @@ function showDetail(idx) {
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Action</span><div style="color:${inc.action === 'HONEYPOT' ? '#aa66ff' : '#00ff88'};font-weight:bold;">${inc.action || 'N/A'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">MITRE Technique</span><div style="color:#ffaa00;font-weight:bold;">${inc.mitre_technique || 'N/A'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">MITRE Tactic</span><div style="color:#ffaa00;font-weight:bold;">${inc.mitre_tactic || 'N/A'}</div></div>
-            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Known Malicious</span><div style="color:${inc.known_malicious ? '#ff4444' : '#00ff88'};font-weight:bold;">${inc.known_malicious ? '✅ Yes' : '❌ No'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Known Malicious</span><div style="color:${inc.known_malicious ? '#ff4444' : '#00ff88'};font-weight:bold;">${inc.known_malicious ? 'Yes' : 'No'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">LLM Status</span><div style="color:${llmColor};font-weight:bold;">${llmBadge}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Timestamp</span><div style="color:#556677;font-weight:bold;">${new Date(inc.timestamp).toLocaleString()}</div></div>
         </div>
-        <div style="padding:12px;background:#0a0e17;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;color:#8899aa;margin-bottom:10px;">
-            <strong style="color:#00d4ff;">🧠 LLM Reasoning:</strong> ${llmReasoning}
+        
+        <!-- LLM Reasoning Section -->
+        <div style="padding:15px;background:#0a0e17;border-left:4px solid #00d4ff;border-radius:4px;font-size:13px;color:#e0e0e0;margin-bottom:10px;">
+            <strong style="color:#00d4ff;font-size:14px;">🧠 LLM Reasoning</strong>
+            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">${llmReasoning}</p>
+            ${inc.llm_classification ? `<div style="margin-top:6px;"><span style="color:#8899aa;">Classification:</span> <span style="color:${inc.llm_classification === 'MALICIOUS' ? '#ff4444' : '#ffaa00'}">${inc.llm_classification}</span></div>` : ''}
+            ${inc.llm_risk_score ? `<div style="margin-top:4px;"><span style="color:#8899aa;">LLM Risk Score:</span> <span style="color:#ffaa00;">${inc.llm_risk_score}</span></div>` : ''}
         </div>
-        ${inc.honeypot_reason && inc.honeypot_reason !== 'Not applicable' ? `
-        <div style="padding:12px;background:#0a0e17;border-left:3px solid #aa66ff;border-radius:4px;font-size:13px;color:#aa66ff;">
-            <strong>🍯 Honeypot Decision:</strong> ${inc.honeypot_reason}
+        
+        <!-- Honeypot Section -->
+        ${showHoneypot ? `
+        <div style="padding:15px;background:#0a0e17;border-left:4px solid #aa66ff;border-radius:4px;font-size:13px;color:#aa66ff;margin-bottom:10px;">
+            <strong>🍯 Honeypot Decision</strong>
+            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">${honeypotReason}</p>
         </div>` : ''}
+        
+        <!-- Divergence Section -->
         ${inc.llm_risk_score && inc.llm_risk_score !== inc.correlation_score ? `
-        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #ffaa00;border-radius:4px;font-size:13px;color:#ffaa00;">
-            <strong>⚠️ Divergence:</strong> LLM scored ${inc.llm_risk_score} vs Correlation ${inc.correlation_score}
+        <div style="padding:15px;background:#0a0e17;border-left:4px solid #ffaa00;border-radius:4px;font-size:13px;color:#ffaa00;margin-bottom:10px;">
+            <strong>⚠️ LLM vs Correlation Divergence</strong>
+            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">LLM scored ${inc.llm_risk_score} vs Correlation ${inc.correlation_score}</p>
         </div>` : ''}
+        
+        <!-- Enforcement Section -->
         ${inc.enforcement?.message ? `
-        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #00ff88;border-radius:4px;font-size:13px;color:#00ff88;">
-            <strong>🛡️ Enforcement:</strong> ${inc.enforcement.message}
+        <div style="padding:15px;background:#0a0e17;border-left:4px solid #00ff88;border-radius:4px;font-size:13px;color:#00ff88;margin-bottom:10px;">
+            <strong>🛡️ Enforcement</strong>
+            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">${inc.enforcement.message}</p>
+        </div>` : ''}
+        
+        <!-- Feedback Section -->
+        ${inc.outcome ? `
+        <div style="padding:15px;background:#0a0e17;border-left:4px solid ${inc.outcome === 'TRUE_POSITIVE' ? '#00ff88' : '#ff4444'};border-radius:4px;font-size:13px;color:${inc.outcome === 'TRUE_POSITIVE' ? '#00ff88' : '#ff4444'};margin-bottom:10px;">
+            <strong>📊 Feedback</strong>
+            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">Outcome: ${inc.outcome}</p>
         </div>` : ''}
     `;
 }
@@ -133,7 +158,7 @@ function updateThreatIntel() {
     }
     let html = '';
     malicious.forEach(inc => {
-        html += `<div class="feedback-item"><span>${inc.event?.source_ip}</span><span style="color:#ff4444;">⚠️ Known Malicious</span></div>`;
+        html += `<div class="feedback-item"><span>${inc.event?.source_ip}</span><span style="color:#ff4444;">Known Malicious</span></div>`;
     });
     container.innerHTML = html;
 }
@@ -219,3 +244,9 @@ document.addEventListener('DOMContentLoaded', () => {
     loadData();
     setInterval(loadData, 5000);
 });
+
+// Expose functions globally for HTML onclick handlers
+window.sendLog = sendLog;
+window.sendBulkAttack = sendBulkAttack;
+window.clearAll = clearAll;
+window.showDetail = showDetail;
