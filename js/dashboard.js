@@ -1,4 +1,5 @@
 // AgentGate — Dashboard JS
+
 let incidents = [];
 let riskChart = null;
 const API_URL = window.location.origin;
@@ -12,7 +13,10 @@ async function loadData() {
         renderIncidents();
         updateMitre();
         updateChart();
-    } catch (e) { console.log('Loading...'); }
+        updateThreatIntel();
+    } catch (e) {
+        console.log('Loading data...');
+    }
 }
 
 function updateStats() {
@@ -24,24 +28,93 @@ function updateStats() {
 
 function renderIncidents() {
     const container = document.getElementById('incidentList');
-    if (!incidents.length) { container.innerHTML = '<div class="empty">Waiting for incidents...</div>'; return; }
+    if (!incidents.length) {
+        container.innerHTML = '<div class="empty-state">Waiting for incidents...</div>';
+        return;
+    }
     let html = '';
-    [...incidents].reverse().slice(0, 30).forEach(inc => {
+    incidents.slice().reverse().slice(0, 30).forEach((inc, idx) => {
+        const realIdx = incidents.length - 1 - idx;
         const score = inc.correlation_score || 0;
         const scoreClass = score < 30 ? 'low' : (score < 60 ? 'medium' : 'high');
-        html += `<div class="incident-item"><span class="ip">${inc.event?.source_ip || 'Unknown'}</span><span>${inc.event?.event_type || 'Unknown'}</span><span class="score ${scoreClass}">${score}</span><span class="action">${inc.action || 'Unknown'}</span></div>`;
+        const time = new Date(inc.timestamp).toLocaleTimeString();
+        const mitre = inc.mitre_technique || inc.event?.event_type || '';
+        
+        html += `
+            <div class="incident-item" onclick="showDetail(${realIdx})">
+                <div>
+                    <span class="ip">${inc.event?.source_ip || 'Unknown'}</span>
+                    <span style="color:#556677;font-size:12px;margin-left:8px;">${inc.event?.event_type || 'Unknown'}</span>
+                    ${mitre ? `<span class="mitre-badge">${mitre}</span>` : ''}
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="score ${scoreClass}">${score}</span>
+                    <span class="action">${inc.action || 'Unknown'}</span>
+                    <span class="time">${time}</span>
+                </div>
+            </div>
+        `;
     });
     container.innerHTML = html;
+}
+
+function showDetail(idx) {
+    const inc = incidents[idx];
+    if (!inc) return;
+    
+    const panel = document.getElementById('detailPanel');
+    const content = document.getElementById('detailContent');
+    
+    panel.style.display = 'block';
+    content.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Incident ID</span><div style="color:#e0e0e0;font-weight:bold;">${inc.incident_id || 'N/A'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Source IP</span><div style="color:#00d4ff;font-weight:bold;">${inc.event?.source_ip || 'Unknown'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Event Type</span><div style="color:#e0e0e0;font-weight:bold;">${inc.event?.event_type || 'Unknown'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Risk Score</span><div style="color:${inc.correlation_score >= 80 ? '#ff4444' : '#ffaa00'};font-weight:bold;">${inc.correlation_score || 0}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Band</span><div style="color:#e0e0e0;font-weight:bold;">${inc.band || 'N/A'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Action</span><div style="color:#e0e0e0;font-weight:bold;">${inc.action || 'N/A'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">MITRE Technique</span><div style="color:#ffaa00;font-weight:bold;">${inc.mitre_technique || 'N/A'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Known Malicious</span><div style="color:#e0e0e0;font-weight:bold;">${inc.known_malicious ? '✅ Yes' : '❌ No'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Timestamp</span><div style="color:#556677;font-weight:bold;">${new Date(inc.timestamp).toLocaleString()}</div></div>
+        </div>
+        <div style="margin-top:15px;padding:12px;background:#0a0e17;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;color:#8899aa;">
+            <strong>🧠 LLM Reasoning:</strong> ${inc.llm_reasoning || 'No reasoning available'}
+        </div>
+        ${inc.honeypot_reason && inc.honeypot_reason !== 'Not applicable' ? `
+        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #aa66ff;border-radius:4px;font-size:13px;color:#aa66ff;">
+            <strong>🍯 Honeypot:</strong> ${inc.honeypot_reason}
+        </div>` : ''}
+    `;
 }
 
 function updateMitre() {
     const container = document.getElementById('mitreList');
     const techs = {};
     incidents.forEach(i => { const t = i.mitre_technique || i.event?.event_type || 'Unknown'; techs[t] = (techs[t] || 0) + 1; });
-    if (!Object.keys(techs).length) { container.innerHTML = '<div class="empty">No threats mapped yet</div>'; return; }
+    if (!Object.keys(techs).length) {
+        container.innerHTML = '<div class="empty-state">No threats mapped yet</div>';
+        return;
+    }
     let html = '<div class="mitre-grid">';
-    for (const [t, c] of Object.entries(techs)) html += `<div class="mitre-item"><span class="tactic">${t}</span> <span style="color:#556677;">×${c}</span></div>`;
+    for (const [t, c] of Object.entries(techs)) {
+        html += `<div class="mitre-item"><span class="tactic">${t}</span> <span style="color:#556677;">×${c}</span></div>`;
+    }
     html += '</div>';
+    container.innerHTML = html;
+}
+
+function updateThreatIntel() {
+    const container = document.getElementById('threatIntelList');
+    const malicious = incidents.filter(i => i.known_malicious === true);
+    if (!malicious.length) {
+        container.innerHTML = '<div class="empty-state">No known-malicious IPs tracked</div>';
+        return;
+    }
+    let html = '';
+    malicious.forEach(inc => {
+        html += `<div class="feedback-item"><span>${inc.event?.source_ip}</span><span style="color:#ff4444;">⚠️ Known Malicious</span></div>`;
+    });
     container.innerHTML = html;
 }
 
@@ -49,7 +122,11 @@ function updateChart() {
     const ctx = document.getElementById('riskChart').getContext('2d');
     if (riskChart) riskChart.destroy();
     if (!incidents.length) {
-        riskChart = new Chart(ctx, { type: 'line', data: { labels: ['No Data'], datasets: [{ label: 'Risk Score', data: [0], borderColor: '#556677' }] }, options: { responsive: true, maintainAspectRatio: false } });
+        riskChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: ['No Data'], datasets: [{ label: 'Risk Score', data: [0], borderColor: '#556677' }] },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
         return;
     }
     const labels = incidents.map((_, i) => `#${i+1}`).slice(-20);
@@ -57,7 +134,15 @@ function updateChart() {
     riskChart = new Chart(ctx, {
         type: 'line',
         data: { labels, datasets: [{ label: 'Risk Score', data, borderColor: '#00d4ff', backgroundColor: 'rgba(0,212,255,0.1)', fill: true, tension: 0.3, pointRadius: 3 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#8899aa' } } }, scales: { y: { min: 0, max: 120, ticks: { color: '#8899aa' } }, x: { ticks: { color: '#556677', maxTicksLimit: 10 } } } }
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#8899aa' } } },
+            scales: {
+                y: { min: 0, max: Math.max(120, Math.max(...data) + 20), ticks: { color: '#8899aa' } },
+                x: { ticks: { color: '#556677', maxTicksLimit: 10 } }
+            }
+        }
     });
 }
 
@@ -65,9 +150,16 @@ async function sendLog() {
     const input = document.getElementById('logInput');
     const log = input.value.trim();
     if (!log) return;
-    const response = await fetch(`${API_URL}/api/process_log`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ log_line: log }) });
+    const response = await fetch(`${API_URL}/api/process_log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ log_line: log })
+    });
     const data = await response.json();
-    if (data.error) { alert('Error: ' + data.error); return; }
+    if (data.error) {
+        alert('Error: ' + data.error);
+        return;
+    }
     input.value = '';
     loadData();
 }
@@ -83,10 +175,14 @@ async function sendBulkAttack() {
         "Jun 15 14:32:31 server sshd[1234]: Failed password for root from 10.10.10.101 port 22 ssh2",
         "Jun 15 14:32:36 server sshd[1234]: Failed password for test from 10.10.10.101 port 22 ssh2",
         "Jun 15 14:32:41 server sshd[1234]: Failed password for root from 10.10.10.101 port 22 ssh2",
-        "Jun 15 14:32:46 server sshd[1234]: Failed password for deploy from 10.10.10.101 port 22 ssh2"
+        "Jun 15 14:32:46 server sshd[1234]: Failed password for deploy from 10.10.10.101 port 22 ssh2",
     ];
     for (let i = 0; i < logs.length; i++) {
-        await fetch(`${API_URL}/api/process_log`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ log_line: logs[i] }) });
+        await fetch(`${API_URL}/api/process_log`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ log_line: logs[i] })
+        });
         await new Promise(r => setTimeout(r, 400));
     }
     loadData();
@@ -99,6 +195,9 @@ async function clearAll() {
     loadData();
 }
 
-document.getElementById('logInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendLog(); });
+document.getElementById('logInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendLog();
+});
+
 loadData();
 setInterval(loadData, 5000);
