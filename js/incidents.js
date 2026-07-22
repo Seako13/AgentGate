@@ -11,7 +11,7 @@ async function loadIncidents() {
         const tableBody = document.getElementById('incidentTable');
         
         if (incidents.length === 0) {
-            tableBody.innerHTML = '<tr><td colspan="9" class="empty">No incidents recorded yet</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="10" class="empty">No incidents recorded yet</td></tr>';
             return;
         }
         
@@ -24,6 +24,7 @@ async function loadIncidents() {
             const knownMalicious = inc.known_malicious ? '✅ Yes' : '❌ No';
             const mitre = inc.mitre_technique || 'N/A';
             const timestamp = inc.timestamp ? new Date(inc.timestamp).toLocaleString() : 'N/A';
+            const llmStatus = inc.llm_reasoning && !inc.llm_reasoning.includes('No LLM') ? '✅' : '⚠️';
             
             html += `
                 <tr>
@@ -35,6 +36,7 @@ async function loadIncidents() {
                     <td>${action}</td>
                     <td>${mitre}</td>
                     <td>${knownMalicious}</td>
+                    <td>${llmStatus}</td>
                     <td style="font-size:11px;color:#556677;">${timestamp}</td>
                 </tr>
             `;
@@ -43,12 +45,9 @@ async function loadIncidents() {
         tableBody.innerHTML = html;
     } catch (error) {
         console.error('Error loading incidents:', error);
-        document.getElementById('incidentTable').innerHTML = '<tr><td colspan="9" class="empty">Error loading incidents</td></tr>';
+        document.getElementById('incidentTable').innerHTML = '<tr><td colspan="10" class="empty">Error loading incidents</td></tr>';
     }
 }
 
-// Load incidents on page load
 document.addEventListener('DOMContentLoaded', loadIncidents);
-
-// Auto-refresh every 10 seconds
 setInterval(loadIncidents, 10000);

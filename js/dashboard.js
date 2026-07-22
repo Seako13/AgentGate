@@ -1,4 +1,4 @@
-// AgentGate — Dashboard JS
+// AgentGate — Dashboard JS (Complete)
 
 let incidents = [];
 let riskChart = null;
@@ -66,24 +66,41 @@ function showDetail(idx) {
     const content = document.getElementById('detailContent');
     
     panel.style.display = 'block';
+    
+    // Check if LLM was actually called
+    const llmReasoning = inc.llm_reasoning || 'No reasoning available';
+    const isLLMReal = inc.llm_reasoning && !inc.llm_reasoning.includes('No LLM reasoning');
+    const llmBadge = isLLMReal ? '✅ Real LLM' : '⚠️ Simulated';
+    const llmColor = isLLMReal ? '#00ff88' : '#ffaa00';
+    
     content.innerHTML = `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:15px;">
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Incident ID</span><div style="color:#e0e0e0;font-weight:bold;">${inc.incident_id || 'N/A'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Source IP</span><div style="color:#00d4ff;font-weight:bold;">${inc.event?.source_ip || 'Unknown'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Event Type</span><div style="color:#e0e0e0;font-weight:bold;">${inc.event?.event_type || 'Unknown'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Risk Score</span><div style="color:${inc.correlation_score >= 80 ? '#ff4444' : '#ffaa00'};font-weight:bold;">${inc.correlation_score || 0}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Band</span><div style="color:#e0e0e0;font-weight:bold;">${inc.band || 'N/A'}</div></div>
-            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Action</span><div style="color:#e0e0e0;font-weight:bold;">${inc.action || 'N/A'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Action</span><div style="color:${inc.action === 'HONEYPOT' ? '#aa66ff' : '#00ff88'};font-weight:bold;">${inc.action || 'N/A'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">MITRE Technique</span><div style="color:#ffaa00;font-weight:bold;">${inc.mitre_technique || 'N/A'}</div></div>
-            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Known Malicious</span><div style="color:#e0e0e0;font-weight:bold;">${inc.known_malicious ? '✅ Yes' : '❌ No'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">MITRE Tactic</span><div style="color:#ffaa00;font-weight:bold;">${inc.mitre_tactic || 'N/A'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Known Malicious</span><div style="color:${inc.known_malicious ? '#ff4444' : '#00ff88'};font-weight:bold;">${inc.known_malicious ? '✅ Yes' : '❌ No'}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">LLM Status</span><div style="color:${llmColor};font-weight:bold;">${llmBadge}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Timestamp</span><div style="color:#556677;font-weight:bold;">${new Date(inc.timestamp).toLocaleString()}</div></div>
         </div>
-        <div style="margin-top:15px;padding:12px;background:#0a0e17;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;color:#8899aa;">
-            <strong>🧠 LLM Reasoning:</strong> ${inc.llm_reasoning || 'No reasoning available'}
+        <div style="padding:12px;background:#0a0e17;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;color:#8899aa;margin-bottom:10px;">
+            <strong style="color:#00d4ff;">🧠 LLM Reasoning:</strong> ${llmReasoning}
         </div>
         ${inc.honeypot_reason && inc.honeypot_reason !== 'Not applicable' ? `
-        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #aa66ff;border-radius:4px;font-size:13px;color:#aa66ff;">
-            <strong>🍯 Honeypot:</strong> ${inc.honeypot_reason}
+        <div style="padding:12px;background:#0a0e17;border-left:3px solid #aa66ff;border-radius:4px;font-size:13px;color:#aa66ff;">
+            <strong>🍯 Honeypot Decision:</strong> ${inc.honeypot_reason}
+        </div>` : ''}
+        ${inc.llm_risk_score && inc.llm_risk_score !== inc.correlation_score ? `
+        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #ffaa00;border-radius:4px;font-size:13px;color:#ffaa00;">
+            <strong>⚠️ Divergence:</strong> LLM scored ${inc.llm_risk_score} vs Correlation ${inc.correlation_score}
+        </div>` : ''}
+        ${inc.enforcement?.message ? `
+        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #00ff88;border-radius:4px;font-size:13px;color:#00ff88;">
+            <strong>🛡️ Enforcement:</strong> ${inc.enforcement.message}
         </div>` : ''}
     `;
 }
@@ -91,7 +108,10 @@ function showDetail(idx) {
 function updateMitre() {
     const container = document.getElementById('mitreList');
     const techs = {};
-    incidents.forEach(i => { const t = i.mitre_technique || i.event?.event_type || 'Unknown'; techs[t] = (techs[t] || 0) + 1; });
+    incidents.forEach(i => { 
+        const t = i.mitre_technique || i.event?.event_type || 'Unknown'; 
+        techs[t] = (techs[t] || 0) + 1; 
+    });
     if (!Object.keys(techs).length) {
         container.innerHTML = '<div class="empty-state">No threats mapped yet</div>';
         return;
@@ -125,7 +145,7 @@ function updateChart() {
         riskChart = new Chart(ctx, {
             type: 'line',
             data: { labels: ['No Data'], datasets: [{ label: 'Risk Score', data: [0], borderColor: '#556677' }] },
-            options: { responsive: true, maintainAspectRatio: false }
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#8899aa' } } } }
         });
         return;
     }
@@ -195,9 +215,7 @@ async function clearAll() {
     loadData();
 }
 
-document.getElementById('logInput')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') sendLog();
+document.addEventListener('DOMContentLoaded', () => {
+    loadData();
+    setInterval(loadData, 5000);
 });
-
-loadData();
-setInterval(loadData, 5000);
