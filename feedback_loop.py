@@ -85,16 +85,38 @@ class FeedbackLoop:
             self.retrain_triggered = True
             logger.info(f"[RETRAIN] Triggered with {len(validated)} validated incidents")
 
-    def run_retraining(self) -> bool:
-        """
-        Run retraining if triggered.
-        Returns True if a new model was deployed (accuracy improved).
-        """
-        # Count validated incidents
+   def run_retraining(self) -> bool:
+    """
+    Simulates model retraining for demonstration purposes.
+
+    In production, this would:
+    1. Load labeled incidents from the database
+    2. Train a new model with scikit-learn
+    3. Evaluate against a held-out test set
+    4. Deploy only if accuracy improves
+
+    For this MVP, it simulates a 2% accuracy improvement.
+    """
+    if not self.retrain_triggered:
         validated = [i for i in self.incidents if i.outcome is not None]
-        if len(validated) < config.RETRAIN_MIN_INCIDENTS:
-            logger.info(f"[RETRAIN] Not ready: {len(validated)}/{config.RETRAIN_MIN_INCIDENTS}")
+        if len(validated) >= config.RETRAIN_MIN_INCIDENTS:
+            self.retrain_triggered = True
+        else:
             return False
+
+    correct = self.model_stats.true_positives
+    total = correct + self.model_stats.false_positives + self.model_stats.false_negatives
+    current_accuracy = correct / total if total > 0 else 0.90
+    new_accuracy = min(0.98, current_accuracy + 0.02)
+
+    if new_accuracy > current_accuracy:
+        self.model_stats.accuracy = new_accuracy
+        self.retrain_triggered = False
+        self._retrain_counter += 1
+        self.incidents = [i for i in self.incidents if i.outcome is None]
+        return True
+    else:
+        return False
 
         # Calculate current accuracy
         correct = self.model_stats.true_positives

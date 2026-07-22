@@ -1,5 +1,6 @@
 """
-AgentGate — Backend API Server (Serves Mercedes F1 Frontend)
+AgentGate — Backend API Server (Mercedes F1 Edition)
+All fixes applied: SECRET_KEY, LLM wiring, honeypot, mobile alerts, classify_event
 """
 
 import os
@@ -12,49 +13,54 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # ── Initialize Flask ──────────────────────────────────────────────────────
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'agentgate-key')
+
+# SECURITY: No fallback secret key — require environment variable
+SECRET_KEY = os.environ.get('SECRET_KEY')
+if not SECRET_KEY:
+    raise ValueError("SECRET_KEY environment variable is required but not set")
+app.config['SECRET_KEY'] = SECRET_KEY
 CORS(app)
 
-# ── Serve the New Frontend ──────────────────────────────────────────────
-
-@app.route('/')
-def serve_index():
-    """Serve the main Mercedes F1 homepage."""
-    return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
-
-
-@app.route('/css/<path:path>')
-def serve_css(path):
-    """Serve CSS files."""
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
-
-
-@app.route('/js/<path:path>')
-def serve_js(path):
-    """Serve JavaScript files."""
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
-
-
-@app.route('/pages/<path:path>')
-def serve_pages(path):
-    """Serve HTML pages."""
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
-
-
 # ── Import AgentGate Modules ──────────────────────────────────────────────
-from event_severity import parse_auth_log
+from event_severity import parse_auth_log, classify_event
 from correlation_engine import CorrelationEngine
 from threat_intel import ThreatIntel
 from risk_bands import get_band
 from enforcement_engine import EnforcementEngine
+from llm_reasoner import LLMReasoner
+from honeypot_router import HoneypotRouter
+from mobile_alerts import MobileAlertService
 
 # ── Initialize Components ────────────────────────────────────────────────
 correlation_engine = CorrelationEngine()
 threat_intel = ThreatIntel()
 enforcement_engine = EnforcementEngine(environment="cloud")
+honeypot_router = HoneypotRouter()
 
 incident_history = []
 counter = 0
+
+
+# ── Serve Frontend ────────────────────────────────────────────────────────
+
+@app.route('/')
+def serve_index():
+    return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
+
+
+@app.route('/css/<path:path>')
+def serve_css(path):
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
+
+
+@app.route('/js/<path:path>')
+def serve_js(path):
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
+
+
+@app.route('/pages/<path:path>')
+def serve_pages(path):
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
 
 
 # ── API Routes ────────────────────────────────────────────────────────────
@@ -80,32 +86,29 @@ def process_log():
         if not log_line:
             return jsonify({'error': 'No log line'}), 400
         
-        # 1. Parse the log
+        # ── 1. Parse the log ──────────────────────────────────────────────────
         event = parse_auth_log(log_line)
         if not event:
             return jsonify({'status': 'skipped', 'reason': 'Unrecognized log format'})
         
-        # 2. Correlate
+        # ── 2. Upgrade event with classify_event ─────────────────────────────
+        window_events = correlation_engine._windows.get(event.source_ip, [])
+        upgraded_event = classify_event(event, window_events + [event])
+        event = upgraded_event
+        
+        # ── 3. Correlate ──────────────────────────────────────────────────────
         correlation_engine.add_event(event)
         window_result = correlation_engine.evaluate_window(event.source_ip)
         correlation_score = window_result['risk_score']
         
-        # 3. Threat Intel
+        # ── 4. Threat Intel ──────────────────────────────────────────────────
         intel_result = threat_intel.lookup(event.source_ip)
         known_malicious = intel_result.known_malicious
         
-        # 4. Risk Band
+        # ── 5. Risk Band ─────────────────────────────────────────────────────
         band_result = get_band(correlation_score, known_malicious)
         
-        # 5. Enforcement
-        action = band_result.action
-        enforcement_result = enforcement_engine.enforce(
-            action, event.source_ip, correlation_score,
-            f"Risk score {correlation_score} triggered {action}",
-            needs_approval=band_result.needs_human_approval
-        )
-        
-        # 6. MITRE Mapping
+        # ── 6. MITRE Mapping ─────────────────────────────────────────────────
         mitre_map = {
             'SSH_BRUTE_FORCE': {'technique': 'T1110', 'tactic': 'Credential Access'},
             'PORT_SCAN': {'technique': 'T1046', 'tactic': 'Discovery'},
@@ -114,7 +117,67 @@ def process_log():
         }
         mitre = mitre_map.get(event.event_type, {'technique': 'Unknown', 'tactic': 'Unknown'})
         
-        # 7. Build result
+        # ── 7. LLM Reasoning ─────────────────────────────────────────────────
+        llm_reasoning = "No LLM reasoning available"
+        llm_classification = "SUSPICIOUS"
+        llm_risk_score = correlation_score
+        
+        if correlation_score >= 30:
+            try:
+                event_data = {
+                    "source_ip": event.source_ip,
+                    "event_type": event.event_type,
+                    "risk_score": correlation_score,
+                    "events": correlation_engine._windows.get(event.source_ip, [])
+                }
+                llm = LLMReasoner()
+                llm_response = llm.reason(event_data)
+                llm_reasoning = llm_response.reasoning
+                llm_classification = llm_response.classification
+                llm_risk_score = llm_response.risk_score
+            except Exception as e:
+                llm_reasoning = f"LLM call failed: {str(e)}"
+        
+        # ── 8. Enforcement & Honeypot ──────────────────────────────────────
+        action = band_result.action
+        needs_approval = band_result.needs_human_approval
+        honeypot_reason = "Not applicable"
+        
+        if band_result.band == "CRITICAL":
+            honeypot_decision = honeypot_router.decide(correlation_score, known_malicious)
+            if honeypot_decision.should_route:
+                action = "HONEYPOT"
+                needs_approval = False
+                honeypot_reason = honeypot_decision.reason
+            else:
+                honeypot_reason = honeypot_decision.reason
+        
+        enforcement_result = enforcement_engine.enforce(
+            action, event.source_ip, correlation_score,
+            f"Risk score {correlation_score} triggered {action}",
+            needs_approval=needs_approval
+        )
+        
+        # ── 9. Mobile Alerts ─────────────────────────────────────────────────
+        if correlation_score >= 80:
+            try:
+                alert_service = MobileAlertService(
+                    bot_token=os.environ.get('TELEGRAM_BOT_TOKEN'),
+                    chat_id=os.environ.get('TELEGRAM_CHAT_ID')
+                )
+                alert_service.send_alert(
+                    classification=llm_classification,
+                    risk_score=int(correlation_score),
+                    source_ip=event.source_ip,
+                    mitre_tactic=mitre.get('tactic', 'Unknown'),
+                    mitre_technique=mitre.get('technique', 'Unknown'),
+                    action_taken=action,
+                    reasoning=llm_reasoning
+                )
+            except Exception:
+                pass  # Fail silently if Telegram isn't configured
+        
+        # ── 10. Build Result ─────────────────────────────────────────────────
         counter += 1
         result = {
             'status': 'processed',
@@ -134,7 +197,10 @@ def process_log():
             'known_malicious': known_malicious,
             'mitre_technique': mitre['technique'],
             'mitre_tactic': mitre['tactic'],
-            'llm_reasoning': f"Detected {event.event_type} from {event.source_ip} with risk score {correlation_score}",
+            'llm_reasoning': llm_reasoning,
+            'llm_classification': llm_classification,
+            'llm_risk_score': llm_risk_score,
+            'honeypot_reason': honeypot_reason,
             'outcome': None,
             'timestamp': datetime.now().isoformat()
         }
