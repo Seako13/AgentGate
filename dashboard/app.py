@@ -50,17 +50,17 @@ def serve_index():
 
 @app.route('/css/<path:path>')
 def serve_css(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'css'), path)
 
 
 @app.route('/js/<path:path>')
 def serve_js(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'js'), path)
 
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'pages'), path)
 
 
 # ── API Routes ────────────────────────────────────────────────────────────
@@ -203,6 +203,8 @@ def process_log():
             'honeypot_reason': honeypot_reason,
             'outcome': None,
             'approved': False,
+            'denied': False,
+            'resolved': False,
             'notes': [],
             'timestamp': datetime.now().isoformat()
         }
@@ -235,10 +237,18 @@ def validate_incident():
         incident_id = data.get('incident_id')
         outcome = data.get('outcome')
         
+        if outcome not in ['TRUE_POSITIVE', 'FALSE_POSITIVE', 'FALSE_NEGATIVE']:
+            return jsonify({'error': 'Invalid outcome'}), 400
+        
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 inc['outcome'] = outcome
-                return jsonify({'success': True, 'incident': inc})
+                inc['validated_at'] = datetime.now().isoformat()
+                return jsonify({
+                    'success': True,
+                    'incident': inc,
+                    'message': f'Incident {incident_id} marked as {outcome}'
+                })
         
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
@@ -255,7 +265,11 @@ def resolve_incident():
             if inc.get('incident_id') == incident_id:
                 inc['resolved'] = True
                 inc['resolved_at'] = datetime.now().isoformat()
-                return jsonify({'success': True, 'incident': inc})
+                return jsonify({
+                    'success': True,
+                    'incident': inc,
+                    'message': f'Incident {incident_id} resolved'
+                })
         
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
@@ -269,6 +283,9 @@ def add_note():
         incident_id = data.get('incident_id')
         note = data.get('note')
         
+        if not note or len(note.strip()) == 0:
+            return jsonify({'error': 'Note cannot be empty'}), 400
+        
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 if 'notes' not in inc:
@@ -277,7 +294,11 @@ def add_note():
                     'text': note,
                     'timestamp': datetime.now().isoformat()
                 })
-                return jsonify({'success': True, 'incident': inc})
+                return jsonify({
+                    'success': True,
+                    'incident': inc,
+                    'message': 'Note added'
+                })
         
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
@@ -294,7 +315,11 @@ def approve_action():
             if inc.get('incident_id') == incident_id:
                 inc['approved'] = True
                 inc['approved_at'] = datetime.now().isoformat()
-                return jsonify({'success': True, 'incident': inc})
+                return jsonify({
+                    'success': True,
+                    'incident': inc,
+                    'message': f'Action for {incident_id} approved'
+                })
         
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
@@ -306,12 +331,18 @@ def get_pending_approvals():
     try:
         pending = []
         for inc in incident_history:
-            if inc.get('action') == 'ISOLATE_OR_HONEYPOT' and not inc.get('approved', False):
+            needs_approval = (
+                inc.get('action') in ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'] and
+                not inc.get('approved', False) and
+                not inc.get('denied', False)
+            )
+            if needs_approval:
                 pending.append({
                     'id': inc.get('incident_id'),
                     'action': inc.get('action'),
                     'target': inc.get('event', {}).get('source_ip', 'Unknown'),
-                    'risk_score': inc.get('correlation_score', 0)
+                    'risk_score': inc.get('correlation_score', 0),
+                    'timestamp': inc.get('timestamp')
                 })
         return jsonify(pending)
     except Exception as e:
@@ -324,8 +355,13 @@ def deny_action(approval_id):
         for inc in incident_history:
             if inc.get('incident_id') == approval_id:
                 inc['approved'] = False
+                inc['denied'] = True
                 inc['denied_at'] = datetime.now().isoformat()
-                return jsonify({'success': True, 'incident': inc})
+                return jsonify({
+                    'success': True,
+                    'incident': inc,
+                    'message': f'Action for {approval_id} denied'
+                })
         
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:

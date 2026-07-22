@@ -6,12 +6,10 @@ let pendingApprovals = [];
 
 async function loadIncidents() {
     try {
-        // Load incidents
         const response = await fetch(`${API_URL}/api/stats`);
         const data = await response.json();
         incidents = data.incident_history || [];
         
-        // Load pending approvals
         const approvalResponse = await fetch(`${API_URL}/api/pending_approvals`);
         pendingApprovals = await approvalResponse.json();
         
@@ -40,7 +38,8 @@ function renderIncidents() {
         const status = inc.outcome || 'pending';
         const statusClass = status === 'TRUE_POSITIVE' ? 'status-validated' : (status === 'FALSE_POSITIVE' ? 'status-pending' : (status === 'resolved' ? 'status-resolved' : 'status-pending'));
         const statusLabel = status === 'TRUE_POSITIVE' ? '✅ Validated' : (status === 'FALSE_POSITIVE' ? '❌ False' : (status === 'resolved' ? '🔒 Resolved' : '⏳ Pending'));
-        const notes = inc.notes || '';
+        const notes = inc.notes || [];
+        const noteText = notes.length > 0 ? notes[notes.length - 1].text : '';
         
         html += `
             <tr id="row-${inc.incident_id}">
@@ -59,13 +58,14 @@ function renderIncidents() {
                             <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">FP</button>
                             <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">FN</button>
                         ` : ''}
-                        ${inc.outcome ? `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>` : ''}
-                        ${inc.action === 'ISOLATE_OR_HONEYPOT' && !inc.approved ? `<button class="btn-approve" onclick="approveAction('${inc.incident_id}')">Approve</button>` : ''}
+                        ${inc.outcome && !inc.resolved ? `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>` : ''}
+                        ${inc.action && ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'].includes(inc.action) && !inc.approved && !inc.denied ? 
+                            `<button class="btn-approve" onclick="approveAction('${inc.incident_id}')">Approve</button>` : ''}
                     </div>
                 </td>
                 <td>
                     <div style="display:flex;flex-direction:column;gap:4px;">
-                        <div style="font-size:11px;color:#8899aa;">${notes || 'No notes'}</div>
+                        <div style="font-size:11px;color:#8899aa;">${noteText || 'No notes'}</div>
                         <div style="display:flex;gap:4px;">
                             <input type="text" id="note-${inc.incident_id}" placeholder="Add note..." style="padding:4px 8px;border-radius:4px;border:1px solid #1a2a3a;background:#0a0e17;color:#e0e0e0;font-size:11px;width:120px;">
                             <button onclick="addNote('${inc.incident_id}')" style="padding:2px 8px;border-radius:4px;border:none;background:#00d4ff;color:#0a0a0a;cursor:pointer;font-size:10px;">Add</button>
@@ -108,94 +108,115 @@ function renderPendingApprovals() {
     container.innerHTML = html;
 }
 
-// ── Validate Incident ──────────────────────────────────────────────────
 async function validateIncident(incidentId, outcome) {
-    const response = await fetch(`${API_URL}/api/validate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ incident_id: incidentId, outcome: outcome })
-    });
-    
-    if (response.ok) {
-        loadIncidents();
-    } else {
-        alert('Error validating incident');
+    try {
+        const response = await fetch(`${API_URL}/api/validate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ incident_id: incidentId, outcome: outcome })
+        });
+        const data = await response.json();
+        if (data.success) {
+            loadIncidents();
+        } else {
+            alert('Error: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Network error: ' + error.message);
     }
 }
 
-// ── Resolve Incident ──────────────────────────────────────────────────
 async function resolveIncident(incidentId) {
-    const response = await fetch(`${API_URL}/api/resolve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ incident_id: incidentId })
-    });
-    
-    if (response.ok) {
-        loadIncidents();
-    } else {
-        alert('Error resolving incident');
+    if (!confirm(`Resolve incident ${incidentId}?`)) return;
+    try {
+        const response = await fetch(`${API_URL}/api/resolve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ incident_id: incidentId })
+        });
+        const data = await response.json();
+        if (data.success) {
+            loadIncidents();
+        } else {
+            alert('Error: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Network error: ' + error.message);
     }
 }
 
-// ── Approve Action ────────────────────────────────────────────────────
 async function approveAction(incidentId) {
-    const response = await fetch(`${API_URL}/api/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ incident_id: incidentId })
-    });
-    
-    if (response.ok) {
-        loadIncidents();
-    } else {
-        alert('Error approving action');
+    if (!confirm(`Approve action for ${incidentId}?`)) return;
+    try {
+        const response = await fetch(`${API_URL}/api/approve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ incident_id: incidentId })
+        });
+        const data = await response.json();
+        if (data.success) {
+            loadIncidents();
+        } else {
+            alert('Error: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Network error: ' + error.message);
     }
 }
 
-// ── Approve Pending ──────────────────────────────────────────────────
 async function approvePending(approvalId) {
-    const response = await fetch(`${API_URL}/api/approve/${approvalId}`, {
-        method: 'POST'
-    });
-    
-    if (response.ok) {
-        loadIncidents();
-    } else {
-        alert('Error approving');
+    if (!confirm(`Approve ${approvalId}?`)) return;
+    try {
+        const response = await fetch(`${API_URL}/api/approve/${approvalId}`, {
+            method: 'POST'
+        });
+        const data = await response.json();
+        if (data.success) {
+            loadIncidents();
+        } else {
+            alert('Error: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Network error: ' + error.message);
     }
 }
 
-// ── Deny Pending ─────────────────────────────────────────────────────
 async function denyPending(approvalId) {
-    const response = await fetch(`${API_URL}/api/deny/${approvalId}`, {
-        method: 'POST'
-    });
-    
-    if (response.ok) {
-        loadIncidents();
-    } else {
-        alert('Error denying');
+    if (!confirm(`Deny ${approvalId}?`)) return;
+    try {
+        const response = await fetch(`${API_URL}/api/deny/${approvalId}`, {
+            method: 'POST'
+        });
+        const data = await response.json();
+        if (data.success) {
+            loadIncidents();
+        } else {
+            alert('Error: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Network error: ' + error.message);
     }
 }
 
-// ── Add Note ──────────────────────────────────────────────────────────
 async function addNote(incidentId) {
     const input = document.getElementById(`note-${incidentId}`);
     const note = input.value.trim();
     if (!note) return;
-    
-    const response = await fetch(`${API_URL}/api/note`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ incident_id: incidentId, note: note })
-    });
-    
-    if (response.ok) {
-        input.value = '';
-        loadIncidents();
-    } else {
-        alert('Error adding note');
+    try {
+        const response = await fetch(`${API_URL}/api/note`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ incident_id: incidentId, note: note })
+        });
+        const data = await response.json();
+        if (data.success) {
+            input.value = '';
+            loadIncidents();
+        } else {
+            alert('Error: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        alert('Network error: ' + error.message);
     }
 }
 
