@@ -50,17 +50,17 @@ def serve_index():
 
 @app.route('/css/<path:path>')
 def serve_css(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'css'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
 
 
 @app.route('/js/<path:path>')
 def serve_js(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'js'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
 
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'pages'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
 
 
 # ── API Routes ────────────────────────────────────────────────────────────
