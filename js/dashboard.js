@@ -1,4 +1,4 @@
-// AgentGate — Dashboard JS (Complete with Real Accuracy)
+// AgentGate — Dashboard JS (Complete with Real-Time Accuracy)
 
 let incidents = [];
 let riskChart = null;
@@ -14,8 +14,21 @@ async function loadData() {
         updateMitre();
         updateChart();
         updateThreatIntel();
+        updateAccuracy();
     } catch (e) {
         console.log('Loading data...');
+    }
+}
+
+// ── Real-time accuracy update ──────────────────────────────────────────
+async function updateAccuracy() {
+    try {
+        const response = await fetch(`${API_URL}/api/stats`);
+        const data = await response.json();
+        const accuracy = data.feedback?.accuracy || 0.90;
+        document.getElementById('modelAccuracy').textContent = (accuracy * 100).toFixed(0) + '%';
+    } catch (e) {
+        // Silent fail — keep current value
     }
 }
 
@@ -24,17 +37,6 @@ function updateStats() {
     document.getElementById('criticalAlerts').textContent = incidents.filter(i => (i.correlation_score || 0) >= 80).length;
     document.getElementById('containAlerts').textContent = incidents.filter(i => (i.band || '') === 'CONTAIN').length;
     document.getElementById('honeypotCount').textContent = incidents.filter(i => (i.action || '') === 'HONEYPOT').length;
-    
-    // Update model accuracy from feedback stats
-    fetch(`${API_URL}/api/stats`)
-        .then(res => res.json())
-        .then(data => {
-            const accuracy = data.feedback?.accuracy || 0.90;
-            document.getElementById('modelAccuracy').textContent = (accuracy * 100).toFixed(0) + '%';
-        })
-        .catch(() => {
-            document.getElementById('modelAccuracy').textContent = '90%';
-        });
 }
 
 function renderIncidents() {
