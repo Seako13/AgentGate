@@ -54,9 +54,9 @@ function renderIncidents() {
                 <td>
                     <div class="action-buttons">
                         ${!inc.outcome ? `
-                            <button class="btn-tp" onclick="validateIncident('${inc.incident_id}', 'TRUE_POSITIVE')">TP</button>
-                            <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">FP</button>
-                            <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">FN</button>
+                            <button class="btn-tp" onclick="validateIncident('${inc.incident_id}', 'TRUE_POSITIVE')">✅ Correct Catch</button>
+                            <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">❌ False Alarm</button>
+                            <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">⚠️ Missed Attack</button>
                         ` : ''}
                         ${inc.outcome && !inc.resolved ? `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>` : ''}
                         ${inc.action && ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'].includes(inc.action) && !inc.approved && !inc.denied ? 
@@ -108,7 +108,14 @@ function renderPendingApprovals() {
     container.innerHTML = html;
 }
 
+// ── Validate Incident ──────────────────────────────────────────────────
 async function validateIncident(incidentId, outcome) {
+    const labels = {
+        'TRUE_POSITIVE': '✅ Correct Catch',
+        'FALSE_POSITIVE': '❌ False Alarm',
+        'FALSE_NEGATIVE': '⚠️ Missed Attack'
+    };
+    
     try {
         const response = await fetch(`${API_URL}/api/validate`, {
             method: 'POST',
@@ -117,6 +124,7 @@ async function validateIncident(incidentId, outcome) {
         });
         const data = await response.json();
         if (data.success) {
+            alert(`Incident ${incidentId} marked as ${labels[outcome]}`);
             loadIncidents();
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
@@ -126,6 +134,7 @@ async function validateIncident(incidentId, outcome) {
     }
 }
 
+// ── Resolve Incident ──────────────────────────────────────────────────
 async function resolveIncident(incidentId) {
     if (!confirm(`Resolve incident ${incidentId}?`)) return;
     try {
@@ -136,6 +145,7 @@ async function resolveIncident(incidentId) {
         });
         const data = await response.json();
         if (data.success) {
+            alert(`✅ Incident ${incidentId} resolved`);
             loadIncidents();
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
@@ -145,6 +155,7 @@ async function resolveIncident(incidentId) {
     }
 }
 
+// ── Approve Action ────────────────────────────────────────────────────
 async function approveAction(incidentId) {
     if (!confirm(`Approve action for ${incidentId}?`)) return;
     try {
@@ -155,6 +166,7 @@ async function approveAction(incidentId) {
         });
         const data = await response.json();
         if (data.success) {
+            alert(`✅ Action for ${incidentId} approved`);
             loadIncidents();
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
@@ -164,6 +176,7 @@ async function approveAction(incidentId) {
     }
 }
 
+// ── Approve Pending ──────────────────────────────────────────────────
 async function approvePending(approvalId) {
     if (!confirm(`Approve ${approvalId}?`)) return;
     try {
@@ -172,6 +185,7 @@ async function approvePending(approvalId) {
         });
         const data = await response.json();
         if (data.success) {
+            alert(`✅ Approval ${approvalId} approved`);
             loadIncidents();
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
@@ -181,6 +195,7 @@ async function approvePending(approvalId) {
     }
 }
 
+// ── Deny Pending ─────────────────────────────────────────────────────
 async function denyPending(approvalId) {
     if (!confirm(`Deny ${approvalId}?`)) return;
     try {
@@ -189,6 +204,7 @@ async function denyPending(approvalId) {
         });
         const data = await response.json();
         if (data.success) {
+            alert(`✅ Denied ${approvalId}`);
             loadIncidents();
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
@@ -198,6 +214,7 @@ async function denyPending(approvalId) {
     }
 }
 
+// ── Add Note ──────────────────────────────────────────────────────────
 async function addNote(incidentId) {
     const input = document.getElementById(`note-${incidentId}`);
     const note = input.value.trim();
