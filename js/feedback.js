@@ -45,5 +45,29 @@ async function loadFeedback() {
     }
 }
 
+// ── Force Retrain ──────────────────────────────────────────────────────
+async function forceRetrain() {
+    if (!confirm('Force retraining? This will run the retraining process immediately.')) return;
+    
+    try {
+        const response = await fetch(`${API_URL}/api/retrain`, {
+            method: 'POST'
+        });
+        const data = await response.json();
+        if (data.success) {
+            alert(`✅ Retraining completed! New accuracy: ${(data.feedback?.accuracy || 0) * 100}%`);
+            loadFeedback();
+        } else {
+            alert('Retraining failed: ' + (data.message || 'Unknown error'));
+        }
+    } catch (error) {
+        console.error('Error forcing retrain:', error);
+        alert('Network error: ' + error.message);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', loadFeedback);
 setInterval(loadFeedback, 10000);
+
+// Expose forceRetrain globally for onclick
+window.forceRetrain = forceRetrain;
