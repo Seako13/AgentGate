@@ -1,4 +1,4 @@
-// AgentGate — Dashboard JS (Complete with LLM Reasoning)
+// AgentGate — Dashboard JS (Complete with Graph Labels)
 
 let incidents = [];
 let riskChart = null;
@@ -67,15 +67,10 @@ function showDetail(idx) {
     
     panel.style.display = 'block';
     
-    // Determine LLM status
     const llmReasoning = inc.llm_reasoning || 'No reasoning available';
     const isLLMReal = inc.llm_reasoning && !inc.llm_reasoning.includes('No LLM reasoning');
     const llmBadge = isLLMReal ? '✅ Real LLM' : '⚠️ Simulated';
     const llmColor = isLLMReal ? '#00ff88' : '#ffaa00';
-    
-    // Determine honeypot status
-    const honeypotReason = inc.honeypot_reason || 'Not applicable';
-    const showHoneypot = honeypotReason && honeypotReason !== 'Not applicable';
     
     content.innerHTML = `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:15px;">
@@ -91,41 +86,20 @@ function showDetail(idx) {
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">LLM Status</span><div style="color:${llmColor};font-weight:bold;">${llmBadge}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Timestamp</span><div style="color:#556677;font-weight:bold;">${new Date(inc.timestamp).toLocaleString()}</div></div>
         </div>
-        
-        <!-- LLM Reasoning Section -->
-        <div style="padding:15px;background:#0a0e17;border-left:4px solid #00d4ff;border-radius:4px;font-size:13px;color:#e0e0e0;margin-bottom:10px;">
-            <strong style="color:#00d4ff;font-size:14px;">🧠 LLM Reasoning</strong>
-            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">${llmReasoning}</p>
-            ${inc.llm_classification ? `<div style="margin-top:6px;"><span style="color:#8899aa;">Classification:</span> <span style="color:${inc.llm_classification === 'MALICIOUS' ? '#ff4444' : '#ffaa00'}">${inc.llm_classification}</span></div>` : ''}
-            ${inc.llm_risk_score ? `<div style="margin-top:4px;"><span style="color:#8899aa;">LLM Risk Score:</span> <span style="color:#ffaa00;">${inc.llm_risk_score}</span></div>` : ''}
+        <div style="padding:12px;background:#0a0e17;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;color:#8899aa;margin-bottom:10px;">
+            <strong style="color:#00d4ff;">🧠 LLM Reasoning:</strong> ${llmReasoning}
         </div>
-        
-        <!-- Honeypot Section -->
-        ${showHoneypot ? `
-        <div style="padding:15px;background:#0a0e17;border-left:4px solid #aa66ff;border-radius:4px;font-size:13px;color:#aa66ff;margin-bottom:10px;">
-            <strong>🍯 Honeypot Decision</strong>
-            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">${honeypotReason}</p>
+        ${inc.honeypot_reason && inc.honeypot_reason !== 'Not applicable' ? `
+        <div style="padding:12px;background:#0a0e17;border-left:3px solid #aa66ff;border-radius:4px;font-size:13px;color:#aa66ff;">
+            <strong>🍯 Honeypot Decision:</strong> ${inc.honeypot_reason}
         </div>` : ''}
-        
-        <!-- Divergence Section -->
         ${inc.llm_risk_score && inc.llm_risk_score !== inc.correlation_score ? `
-        <div style="padding:15px;background:#0a0e17;border-left:4px solid #ffaa00;border-radius:4px;font-size:13px;color:#ffaa00;margin-bottom:10px;">
-            <strong>⚠️ LLM vs Correlation Divergence</strong>
-            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">LLM scored ${inc.llm_risk_score} vs Correlation ${inc.correlation_score}</p>
+        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #ffaa00;border-radius:4px;font-size:13px;color:#ffaa00;">
+            <strong>⚠️ Divergence:</strong> LLM scored ${inc.llm_risk_score} vs Correlation ${inc.correlation_score}
         </div>` : ''}
-        
-        <!-- Enforcement Section -->
         ${inc.enforcement?.message ? `
-        <div style="padding:15px;background:#0a0e17;border-left:4px solid #00ff88;border-radius:4px;font-size:13px;color:#00ff88;margin-bottom:10px;">
-            <strong>🛡️ Enforcement</strong>
-            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">${inc.enforcement.message}</p>
-        </div>` : ''}
-        
-        <!-- Feedback Section -->
-        ${inc.outcome ? `
-        <div style="padding:15px;background:#0a0e17;border-left:4px solid ${inc.outcome === 'TRUE_POSITIVE' ? '#00ff88' : '#ff4444'};border-radius:4px;font-size:13px;color:${inc.outcome === 'TRUE_POSITIVE' ? '#00ff88' : '#ff4444'};margin-bottom:10px;">
-            <strong>📊 Feedback</strong>
-            <p style="margin-top:8px;color:#8899aa;line-height:1.6;">Outcome: ${inc.outcome}</p>
+        <div style="margin-top:10px;padding:12px;background:#0a0e17;border-left:3px solid #00ff88;border-radius:4px;font-size:13px;color:#00ff88;">
+            <strong>🛡️ Enforcement:</strong> ${inc.enforcement.message}
         </div>` : ''}
     `;
 }
@@ -166,26 +140,96 @@ function updateThreatIntel() {
 function updateChart() {
     const ctx = document.getElementById('riskChart').getContext('2d');
     if (riskChart) riskChart.destroy();
+    
     if (!incidents.length) {
         riskChart = new Chart(ctx, {
             type: 'line',
             data: { labels: ['No Data'], datasets: [{ label: 'Risk Score', data: [0], borderColor: '#556677' }] },
-            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#8899aa' } } } }
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        labels: { color: '#8899aa' }
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: '#556677' },
+                        title: {
+                            display: true,
+                            text: 'Incident Sequence',
+                            color: '#8899aa',
+                            font: { weight: 'bold' }
+                        }
+                    },
+                    y: {
+                        ticks: { color: '#8899aa' },
+                        title: {
+                            display: true,
+                            text: 'Risk Score',
+                            color: '#8899aa',
+                            font: { weight: 'bold' }
+                        },
+                        min: 0,
+                        max: 120
+                    }
+                }
+            }
         });
         return;
     }
+    
     const labels = incidents.map((_, i) => `#${i+1}`).slice(-20);
     const data = incidents.map(i => i.correlation_score || 0).slice(-20);
+    
     riskChart = new Chart(ctx, {
         type: 'line',
-        data: { labels, datasets: [{ label: 'Risk Score', data, borderColor: '#00d4ff', backgroundColor: 'rgba(0,212,255,0.1)', fill: true, tension: 0.3, pointRadius: 3 }] },
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Risk Score',
+                data: data,
+                borderColor: '#00d4ff',
+                backgroundColor: 'rgba(0, 212, 255, 0.1)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 3,
+                pointBackgroundColor: '#00d4ff'
+            }]
+        },
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: { legend: { labels: { color: '#8899aa' } } },
+            plugins: {
+                legend: {
+                    labels: { color: '#8899aa' }
+                }
+            },
             scales: {
-                y: { min: 0, max: Math.max(120, Math.max(...data) + 20), ticks: { color: '#8899aa' } },
-                x: { ticks: { color: '#556677', maxTicksLimit: 10 } }
+                x: {
+                    ticks: { 
+                        color: '#556677',
+                        maxTicksLimit: 10
+                    },
+                    title: {
+                        display: true,
+                        text: 'Incident Sequence',
+                        color: '#8899aa',
+                        font: { weight: 'bold', size: 12 }
+                    }
+                },
+                y: {
+                    ticks: { color: '#8899aa' },
+                    title: {
+                        display: true,
+                        text: 'Risk Score',
+                        color: '#8899aa',
+                        font: { weight: 'bold', size: 12 }
+                    },
+                    min: 0,
+                    max: Math.max(120, Math.max(...data) + 20)
+                }
             }
         }
     });
