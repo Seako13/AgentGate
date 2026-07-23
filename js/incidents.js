@@ -80,13 +80,11 @@ function renderIncidents() {
         return;
     }
     
-    // Separate pending and processed
     const pending = incidents.filter(i => !i.resolved && !i.approved && !i.denied);
     const processed = incidents.filter(i => i.resolved || i.approved || i.denied);
     
     let html = '';
     
-    // Show pending first
     if (pending.length > 0) {
         html += `<tr><td colspan="11" style="background:#0a1a2a;color:#ffaa00;padding:8px 12px;font-weight:bold;">⏳ Pending Incidents (${pending.length})</td></tr>`;
         pending.slice().reverse().forEach(inc => {
@@ -94,7 +92,6 @@ function renderIncidents() {
         });
     }
     
-    // Show processed
     if (processed.length > 0) {
         html += `<tr><td colspan="11" style="background:#0a1a2a;color:#00ff88;padding:8px 12px;font-weight:bold;">✅ Processed Incidents (${processed.length})</td></tr>`;
         processed.slice().reverse().forEach(inc => {
@@ -182,7 +179,7 @@ async function resolveIncident(incidentId) {
 
 // ── Approve Action ────────────────────────────────────────────────────
 async function approveAction(incidentId) {
-    if (!confirm(`Approve action for ${incidentId}? This will execute the enforcement action.`)) return;
+    if (!confirm(`Approve action for ${incidentId}?`)) return;
     
     try {
         const response = await fetch(`${API_URL}/api/approve`, {
@@ -191,16 +188,7 @@ async function approveAction(incidentId) {
             body: JSON.stringify({ incident_id: incidentId })
         });
         
-        const text = await response.text();
-        let data;
-        try {
-            data = JSON.parse(text);
-        } catch (e) {
-            console.error('Response was not JSON:', text.substring(0, 200));
-            alert('Server error: Received HTML instead of JSON. Please check the server logs.');
-            return;
-        }
-        
+        const data = await response.json();
         if (data.success) {
             alert(`✅ Action for ${incidentId} approved and executed`);
             loadIncidents();
@@ -218,20 +206,13 @@ async function approvePending(approvalId) {
     if (!confirm(`Approve action ${approvalId}?`)) return;
     
     try {
-        const response = await fetch(`${API_URL}/api/approve/${approvalId}`, {
-            method: 'POST'
+        const response = await fetch(`${API_URL}/api/approve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ incident_id: approvalId })
         });
         
-        const text = await response.text();
-        let data;
-        try {
-            data = JSON.parse(text);
-        } catch (e) {
-            console.error('Response was not JSON:', text.substring(0, 200));
-            alert('Server error: Received HTML instead of JSON.');
-            return;
-        }
-        
+        const data = await response.json();
         if (data.success) {
             alert(`✅ Approval ${approvalId} approved`);
             loadIncidents();
