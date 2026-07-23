@@ -5,6 +5,116 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AgentGate — Feedback Loop</title>
     <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .feedback-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: #111927;
+            border: 1px solid #1a2a3a;
+            border-radius: 10px;
+            padding: 15px;
+            text-align: center;
+        }
+        .stat-card .value {
+            font-size: 28px;
+            font-weight: bold;
+            color: #00d4ff;
+        }
+        .stat-card .label {
+            font-size: 12px;
+            color: #8899aa;
+            margin-top: 5px;
+        }
+        .feedback-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #0d0d0d;
+            font-size: 13px;
+        }
+        .feedback-item .tp { color: #00ff88; font-weight: bold; }
+        .feedback-item .fp { color: #ff4444; font-weight: bold; }
+        .feedback-item .fn { color: #ffaa00; font-weight: bold; }
+        .panel {
+            background: #111927;
+            border: 1px solid #1a2a3a;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .panel h2 {
+            font-size: 14px;
+            color: #8899aa;
+            margin-bottom: 15px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 1px solid #1a2a3a;
+            padding-bottom: 10px;
+        }
+        .empty {
+            text-align: center;
+            color: #556677;
+            padding: 30px 0;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 0 20px;
+        }
+        .container h1 {
+            color: #00d4ff;
+            font-size: 28px;
+            margin-bottom: 5px;
+        }
+        .navbar {
+            background: #0d1520;
+            border-bottom: 1px solid #1a2a3a;
+            padding: 0 20px;
+        }
+        .nav-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 1400px;
+            margin: 0 auto;
+            height: 60px;
+        }
+        .nav-logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #00d4ff;
+        }
+        .nav-links {
+            display: flex;
+            list-style: none;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+        .nav-links a {
+            color: #8899aa;
+            text-decoration: none;
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+        .nav-links a:hover {
+            color: #e0e0e0;
+            background: #1a2a3a;
+        }
+        .nav-links a.active {
+            color: #00d4ff;
+            background: #0a1a2a;
+        }
+        .logo-icon { font-size: 24px; }
+    </style>
 </head>
 <body>
     <nav class="navbar">
@@ -27,18 +137,32 @@
 
     <div class="container">
         <h1>🔄 Feedback Loop</h1>
-        <p style="color:#8899aa;">Track true positives, false positives, and model retraining</p>
+        <p style="color:#8899aa;">Track validated incidents and model retraining progress</p>
 
-        <div class="feedback-stats">
-            <div class="stat-card"><div class="value" id="tpCount">0</div><div class="label">True Positives</div></div>
-            <div class="stat-card"><div class="value" id="fpCount">0</div><div class="label">False Positives</div></div>
-            <div class="stat-card"><div class="value" id="fnCount">0</div><div class="label">False Negatives</div></div>
-            <div class="stat-card"><div class="value" id="retrainStatus">0/50</div><div class="label">Retrain Progress</div></div>
+        <div class="feedback-stats" id="feedbackStats">
+            <div class="stat-card">
+                <div class="value" id="tpCount">0</div>
+                <div class="label">✅ Correct Catch</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="fpCount">0</div>
+                <div class="label">❌ False Alarm</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="fnCount">0</div>
+                <div class="label">⚠️ Missed Attack</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="retrainStatus">0/50</div>
+                <div class="label">🔄 Retrain Progress</div>
+            </div>
         </div>
 
         <div class="panel">
             <h2>📋 Incident History</h2>
-            <div id="feedbackIncidents"><div class="empty">No incidents validated yet</div></div>
+            <div id="feedbackIncidents">
+                <div class="empty">No incidents validated yet. Click the buttons in the Incidents page to validate.</div>
+            </div>
         </div>
     </div>
 
