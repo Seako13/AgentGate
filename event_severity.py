@@ -110,6 +110,30 @@ def parse_nginx_log(log_line):
     return None
 
 
+# ── Port Scan Heuristic ──────────────────────────────────────────────────
+
+def parse_port_scan_log(log_line):
+    """
+    Parse a text-based log for port scan patterns.
+    Detects common port scan signatures like Nmap, masscan output.
+    """
+    # Check for Nmap-style port scan logs
+    if "nmap" in log_line.lower() or "masscan" in log_line.lower():
+        # Try to extract IP
+        ip_match = re.search(r'(\d{1,3}\.){3}\d{1,3}', log_line)
+        if ip_match:
+            return Event(
+                source_ip=ip_match.group(0),
+                event_type=EventType.ANOMALOUS_TRAFFIC,
+                severity_base=config.SEVERITY_ANOMALOUS_TRAFFIC,
+                timestamp=datetime.now(),
+                raw_payload={"raw_line": log_line},
+                source="port_scan",
+                dst_port=0  # Placeholder
+            )
+    return None
+
+
 # ── Network Traffic Parser ──────────────────────────────────────────────
 
 def parse_network_traffic(packet_data):
@@ -155,32 +179,11 @@ def is_port_scan(events):
     return False
 
 
-# ── Event Classifier (Phase 3) ─────────────────────────────────────────
+# ── Event Classifier (Phase 3 — Simplified Pass-Through) ──────────────
 
 def classify_event(event, window_events=None):
-    if window_events is None:
-        return event
-
-    if event.event_type == EventType.FAILED_LOGIN and is_ssh_brute_force(window_events):
-        return Event(
-            source_ip=event.source_ip,
-            event_type=EventType.SSH_BRUTE_FORCE,
-            severity_base=config.SEVERITY_SSH_BRUTE_FORCE,
-            timestamp=event.timestamp,
-            raw_payload=event.raw_payload,
-            source=event.source,
-            dst_port=event.dst_port,
-        )
-
-    if event.event_type == EventType.ANOMALOUS_TRAFFIC and is_port_scan(window_events):
-        return Event(
-            source_ip=event.source_ip,
-            event_type=EventType.PORT_SCAN,
-            severity_base=config.SEVERITY_PORT_SCAN,
-            timestamp=event.timestamp,
-            raw_payload=event.raw_payload,
-            source=event.source,
-            dst_port=event.dst_port,
-        )
-
+    """
+    Phase 3 implementation — simplified to pass-through.
+    All reclassification now happens in correlation_engine.reclassify_window()
+    """
     return event

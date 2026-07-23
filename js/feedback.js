@@ -7,17 +7,15 @@ async function loadFeedback() {
         const response = await fetch(`${API_URL}/api/stats`);
         const data = await response.json();
         const incidents = data.incident_history || [];
+        const feedback = data.feedback || {};
         
-        // Count outcomes
-        const tp = incidents.filter(i => i.outcome === 'TRUE_POSITIVE').length;
-        const fp = incidents.filter(i => i.outcome === 'FALSE_POSITIVE').length;
-        const fn = incidents.filter(i => i.outcome === 'FALSE_NEGATIVE').length;
-        const total = tp + fp + fn;
+        // Use real feedback stats from backend
+        document.getElementById('tpCount').textContent = feedback.true_positives || 0;
+        document.getElementById('fpCount').textContent = feedback.false_positives || 0;
+        document.getElementById('fnCount').textContent = feedback.false_negatives || 0;
+        
+        const total = (feedback.true_positives || 0) + (feedback.false_positives || 0) + (feedback.false_negatives || 0);
         const threshold = 50;
-        
-        document.getElementById('tpCount').textContent = tp;
-        document.getElementById('fpCount').textContent = fp;
-        document.getElementById('fnCount').textContent = fn;
         document.getElementById('retrainStatus').textContent = `${total}/${threshold}`;
         
         // Show incidents with outcomes
@@ -25,7 +23,7 @@ async function loadFeedback() {
         const validated = incidents.filter(i => i.outcome);
         
         if (validated.length === 0) {
-            container.innerHTML = '<div class="empty">No incidents validated yet. Click a row in the Incidents page to validate.</div>';
+            container.innerHTML = '<div class="empty">No incidents validated yet. Click TP/FP/FN in the Incidents page to validate.</div>';
             return;
         }
         

@@ -1,6 +1,5 @@
 """
-AgentGate — Backend API Server (Mercedes F1 Edition)
-All fixes applied: SECRET_KEY, LLM wiring, honeypot, mobile alerts, classify_event, feedback loop, Nginx parsing
+AgentGate — Backend API Server (All fixes applied)
 """
 
 import os
@@ -11,18 +10,16 @@ from flask_cors import CORS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# ── Initialize Flask ──────────────────────────────────────────────────────
 app = Flask(__name__)
 
-# SECURITY: No fallback secret key — require environment variable
 SECRET_KEY = os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY environment variable is required but not set")
 app.config['SECRET_KEY'] = SECRET_KEY
 CORS(app)
 
-# ── Import AgentGate Modules ──────────────────────────────────────────────
-from event_severity import parse_auth_log, parse_nginx_log, parse_network_traffic, classify_event
+# ── Imports ────────────────────────────────────────────────────────────────
+from event_severity import parse_auth_log, parse_nginx_log, parse_network_traffic, parse_port_scan_log, classify_event
 from correlation_engine import CorrelationEngine
 from threat_intel import ThreatIntel
 from risk_bands import get_band
@@ -32,7 +29,7 @@ from honeypot_router import HoneypotRouter
 from mobile_alerts import MobileAlertService
 from feedback_loop import FeedbackLoop, Incident
 
-# ── Initialize Components ────────────────────────────────────────────────
+# ── Initialize ────────────────────────────────────────────────────────────
 correlation_engine = CorrelationEngine()
 threat_intel = ThreatIntel()
 enforcement_engine = EnforcementEngine(environment="cloud")
@@ -41,6 +38,7 @@ feedback_loop = FeedbackLoop()
 
 incident_history = []
 counter = 0
+llm_response = None  # Initialize for scope
 
 
 # ── Serve Frontend ────────────────────────────────────────────────────────
@@ -69,25 +67,26 @@ def serve_pages(path):
 
 @app.route('/api/stats')
 def stats():
+    feedback_stats = feedback_loop.get_stats()
     return jsonify({
         'total_incidents': len(incident_history),
-        'incident_history': incident_history[-50:]
+        'incident_history': incident_history[-50:],
+        'feedback': feedback_stats
     })
 
 
 @app.route('/api/process_log', methods=['POST'])
 def process_log():
-    global counter
+    global counter, llm_response
     
     try:
         data = request.get_json()
         if not data:
             return jsonify({'error': 'No JSON data'}), 400
-            
         log_line = data.get('log_line', '')
         if not log_line:
             return jsonify({'error': 'No log line'}), 400
-        
+
         # ── 1. Parse the log (try all formats) ──────────────────────────────
         event = None
         
@@ -98,31 +97,35 @@ def process_log():
         if not event:
             event = parse_nginx_log(log_line)
         
+        # If still nothing, try port scan heuristic
+        if not event:
+            event = parse_port_scan_log(log_line)
+        
         # If still nothing, try network traffic format
         if not event:
-            event = parse_network_traffic({"raw": log_line})
+            event = parse_network_traffic({"src_ip": "0.0.0.0", "dst_port": 0, "raw": log_line})
         
         if not event:
             return jsonify({'status': 'skipped', 'reason': 'Unrecognized log format'})
-        
-        # ── 2. Upgrade event with classify_event ─────────────────────────────
+
+        # ── 2. Classify (pass-through — reclassification handled by reclassify_window) ──
         window_events = correlation_engine._windows.get(event.source_ip, [])
         upgraded_event = classify_event(event, window_events + [event])
         event = upgraded_event
-        
+
         # ── 3. Correlate ──────────────────────────────────────────────────────
         correlation_engine.add_event(event)
         correlation_engine.reclassify_window(event.source_ip)
         window_result = correlation_engine.evaluate_window(event.source_ip)
         correlation_score = window_result['risk_score']
-        
+
         # ── 4. Threat Intel ──────────────────────────────────────────────────
         intel_result = threat_intel.lookup(event.source_ip)
         known_malicious = intel_result.known_malicious
-        
+
         # ── 5. Risk Band ─────────────────────────────────────────────────────
         band_result = get_band(correlation_score, known_malicious)
-        
+
         # ── 6. MITRE Mapping ─────────────────────────────────────────────────
         mitre_map = {
             'SSH_BRUTE_FORCE': {'technique': 'T1110', 'tactic': 'Credential Access'},
@@ -131,12 +134,13 @@ def process_log():
             'MALICIOUS_WEB_REQUEST': {'technique': 'T1190', 'tactic': 'Initial Access'},
         }
         mitre = mitre_map.get(event.event_type, {'technique': 'Unknown', 'tactic': 'Unknown'})
-        
+
         # ── 7. LLM Reasoning ─────────────────────────────────────────────────
         llm_reasoning = "No LLM reasoning available"
         llm_classification = "SUSPICIOUS"
         llm_risk_score = correlation_score
-        
+        llm_response = None  # Reset per incident
+
         if correlation_score >= 30:
             try:
                 event_data = {
@@ -152,12 +156,12 @@ def process_log():
                 llm_risk_score = llm_response.risk_score
             except Exception as e:
                 llm_reasoning = f"LLM call failed: {str(e)}"
-        
+
         # ── 8. Enforcement & Honeypot ──────────────────────────────────────
         action = band_result.action
         needs_approval = band_result.needs_human_approval
         honeypot_reason = "Not applicable"
-        
+
         if band_result.band == "CRITICAL":
             honeypot_decision = honeypot_router.decide(correlation_score, known_malicious)
             if honeypot_decision.should_route:
@@ -166,13 +170,13 @@ def process_log():
                 honeypot_reason = honeypot_decision.reason
             else:
                 honeypot_reason = honeypot_decision.reason
-        
+
         enforcement_result = enforcement_engine.enforce(
             action, event.source_ip, correlation_score,
             f"Risk score {correlation_score} triggered {action}",
             needs_approval=needs_approval
         )
-        
+
         # ── 9. Mobile Alerts ─────────────────────────────────────────────────
         if correlation_score >= 80:
             try:
@@ -190,8 +194,8 @@ def process_log():
                     reasoning=llm_reasoning
                 )
             except Exception:
-                pass  # Fail silently if Telegram isn't configured
-        
+                pass
+
         # ── 10. Build Result ─────────────────────────────────────────────────
         counter += 1
         result = {
@@ -224,9 +228,9 @@ def process_log():
             'notes': [],
             'timestamp': datetime.now().isoformat()
         }
-        
+
         incident_history.append(result)
-        
+
         # ── 11. Feedback Loop ──────────────────────────────────────────────────
         incident_obj = Incident(
             incident_id=result['incident_id'],
@@ -239,15 +243,16 @@ def process_log():
         if llm_response and hasattr(llm_response, 'risk_score'):
             incident_obj.llm_risk_score = llm_response.risk_score
         feedback_loop.add_incident(incident_obj)
-        
+
+        # ── 12. Check if retraining should run ─────────────────────────────────
+        if feedback_loop.retrain_triggered:
+            feedback_loop.run_retraining()
+
         return jsonify(result)
-        
+
     except Exception as e:
         import traceback
-        return jsonify({
-            'error': str(e),
-            'trace': traceback.format_exc()
-        }), 500
+        return jsonify({'error': str(e), 'trace': traceback.format_exc()}), 500
 
 
 @app.route('/api/clear', methods=['POST'])
@@ -259,32 +264,23 @@ def clear():
     return jsonify({'success': True})
 
 
-# ── Incident Management APIs ─────────────────────────────────────────────
-
 @app.route('/api/validate', methods=['POST'])
 def validate_incident():
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
         outcome = data.get('outcome')
-        
+
         if outcome not in ['TRUE_POSITIVE', 'FALSE_POSITIVE', 'FALSE_NEGATIVE']:
             return jsonify({'error': 'Invalid outcome'}), 400
-        
+
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 inc['outcome'] = outcome
                 inc['validated_at'] = datetime.now().isoformat()
-                
-                # Also update the feedback loop
                 feedback_loop.validate_incident(incident_id, outcome)
-                
-                return jsonify({
-                    'success': True,
-                    'incident': inc,
-                    'message': f'Incident {incident_id} marked as {outcome}'
-                })
-        
+                return jsonify({'success': True, 'incident': inc})
+
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -295,18 +291,14 @@ def resolve_incident():
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
-        
+
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 inc['resolved'] = True
                 inc['processed'] = True
                 inc['resolved_at'] = datetime.now().isoformat()
-                return jsonify({
-                    'success': True,
-                    'incident': inc,
-                    'message': f'Incident {incident_id} resolved'
-                })
-        
+                return jsonify({'success': True, 'incident': inc})
+
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -318,24 +310,17 @@ def add_note():
         data = request.get_json()
         incident_id = data.get('incident_id')
         note = data.get('note')
-        
+
         if not note or len(note.strip()) == 0:
             return jsonify({'error': 'Note cannot be empty'}), 400
-        
+
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 if 'notes' not in inc:
                     inc['notes'] = []
-                inc['notes'].append({
-                    'text': note,
-                    'timestamp': datetime.now().isoformat()
-                })
-                return jsonify({
-                    'success': True,
-                    'incident': inc,
-                    'message': 'Note added'
-                })
-        
+                inc['notes'].append({'text': note, 'timestamp': datetime.now().isoformat()})
+                return jsonify({'success': True, 'incident': inc})
+
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -346,18 +331,14 @@ def approve_action():
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
-        
+
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 inc['approved'] = True
                 inc['processed'] = True
                 inc['approved_at'] = datetime.now().isoformat()
-                return jsonify({
-                    'success': True,
-                    'incident': inc,
-                    'message': f'Action for {incident_id} approved'
-                })
-        
+                return jsonify({'success': True, 'incident': inc})
+
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -368,13 +349,10 @@ def get_pending_approvals():
     try:
         pending = []
         for inc in incident_history:
-            needs_approval = (
-                inc.get('action') in ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'] and
+            if (inc.get('action') in ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'] and
                 not inc.get('approved', False) and
                 not inc.get('denied', False) and
-                not inc.get('processed', False)
-            )
-            if needs_approval:
+                not inc.get('processed', False)):
                 pending.append({
                     'id': inc.get('incident_id'),
                     'action': inc.get('action'),
@@ -396,12 +374,8 @@ def deny_action(approval_id):
                 inc['denied'] = True
                 inc['processed'] = True
                 inc['denied_at'] = datetime.now().isoformat()
-                return jsonify({
-                    'success': True,
-                    'incident': inc,
-                    'message': f'Action for {approval_id} denied'
-                })
-        
+                return jsonify({'success': True, 'incident': inc})
+
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500

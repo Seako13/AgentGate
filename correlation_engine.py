@@ -30,9 +30,16 @@ class CorrelationEngine:
         if len(events) < config.SSH_BRUTE_FORCE_THRESHOLD:
             return
         
-        # Count failed logins
+        # Count FAILED_LOGIN events
         failed_logins = [e for e in events if e.event_type == "FAILED_LOGIN"]
-        if len(failed_logins) >= config.SSH_BRUTE_FORCE_THRESHOLD:
+        
+        # Also count already-upgraded SSH_BRUTE_FORCE events
+        brute_force_events = [e for e in events if e.event_type == "SSH_BRUTE_FORCE"]
+        
+        # Total brute-force attempts = failed_logins + brute_force_events
+        total_attempts = len(failed_logins) + len(brute_force_events)
+        
+        if total_attempts >= config.SSH_BRUTE_FORCE_THRESHOLD:
             # Upgrade all FAILED_LOGIN events to SSH_BRUTE_FORCE
             for event in events:
                 if event.event_type == "FAILED_LOGIN":
