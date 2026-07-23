@@ -46,6 +46,71 @@
         .logo-icon { font-size: 24px; }
         .pending-header { background: #0a1a2a; color: #ffaa00; padding: 8px 12px; font-weight: bold; }
         .processed-header { background: #0a1a2a; color: #00ff88; padding: 8px 12px; font-weight: bold; }
+
+        /* ── Mobile Responsive for Incidents Table ───────────────────────── */
+        @media (max-width: 768px) {
+            .table-container {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                margin: 0 -10px;
+                padding: 0 10px;
+            }
+            table {
+                font-size: 11px;
+                min-width: 700px;
+            }
+            th, td {
+                padding: 6px 8px;
+                white-space: nowrap;
+            }
+            th {
+                font-size: 9px;
+            }
+            .action-buttons button {
+                font-size: 9px;
+                padding: 2px 6px;
+            }
+            .container {
+                padding: 0 10px;
+            }
+            .container h1 {
+                font-size: 20px;
+            }
+            .panel {
+                padding: 12px;
+            }
+            .pending-header, .processed-header {
+                font-size: 11px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            table {
+                font-size: 10px;
+                min-width: 600px;
+            }
+            th, td {
+                padding: 4px 6px;
+            }
+            .action-buttons {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            .action-buttons button {
+                font-size: 8px;
+                padding: 2px 4px;
+                min-width: 60px;
+            }
+            .status-badge {
+                font-size: 9px;
+                padding: 1px 6px;
+            }
+            .score {
+                font-size: 10px;
+                padding: 1px 6px;
+            }
+        }
     </style>
 </head>
 <body>

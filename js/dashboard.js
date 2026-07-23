@@ -158,7 +158,7 @@ function updateChart() {
                         ticks: { color: '#556677' },
                         title: {
                             display: true,
-                            text: 'Incident Sequence',
+                            text: 'Incident Number',
                             color: '#8899aa',
                             font: { weight: 'bold' }
                         }
@@ -214,7 +214,7 @@ function updateChart() {
                     },
                     title: {
                         display: true,
-                        text: 'Incident Sequence',
+                        text: 'Incident Number',
                         color: '#8899aa',
                         font: { weight: 'bold', size: 12 }
                     }
