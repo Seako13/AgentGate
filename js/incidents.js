@@ -20,6 +20,58 @@ async function loadIncidents() {
     }
 }
 
+function renderIncidentRow(inc) {
+    const score = inc.correlation_score || 0;
+    const band = inc.band || 'N/A';
+    const action = inc.action || 'N/A';
+    const mitre = inc.mitre_technique || 'N/A';
+    const timestamp = inc.timestamp ? new Date(inc.timestamp).toLocaleString() : 'N/A';
+    const status = inc.outcome || 'pending';
+    const statusClass = status === 'TRUE_POSITIVE' ? 'status-validated' : (status === 'FALSE_POSITIVE' ? 'status-pending' : (status === 'resolved' ? 'status-resolved' : 'status-pending'));
+    const statusLabel = status === 'TRUE_POSITIVE' ? '✅ Validated' : (status === 'FALSE_POSITIVE' ? '❌ False' : (status === 'resolved' ? '🔒 Resolved' : '⏳ Pending'));
+    const notes = inc.notes || [];
+    const noteText = notes.length > 0 ? notes[notes.length - 1].text : '';
+    const isProcessed = inc.resolved || inc.approved || inc.denied;
+    
+    return `
+        <tr id="row-${inc.incident_id}" style="${isProcessed ? 'opacity:0.6;' : ''}">
+            <td><strong>${inc.incident_id || 'N/A'}</strong></td>
+            <td><span style="color:#00d4ff;font-weight:bold;">${inc.event?.source_ip || 'Unknown'}</span></td>
+            <td>${inc.event?.event_type || 'Unknown'}</td>
+            <td><span class="score ${score < 30 ? 'low' : (score < 60 ? 'medium' : 'high')}">${score}</span></td>
+            <td>${band}</td>
+            <td>${action}</td>
+            <td>${mitre}</td>
+            <td><span class="status-badge ${statusClass}">${statusLabel}</span></td>
+            <td>
+                <div class="action-buttons">
+                    ${!inc.outcome && !isProcessed ? `
+                        <button class="btn-tp" onclick="validateIncident('${inc.incident_id}', 'TRUE_POSITIVE')">✅ Correct Catch</button>
+                        <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">❌ False Alarm</button>
+                        <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">⚠️ Missed Attack</button>
+                    ` : ''}
+                    ${inc.outcome && !inc.resolved && !isProcessed ? `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>` : ''}
+                    ${inc.action && ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'].includes(inc.action) && !inc.approved && !inc.denied && !isProcessed ? 
+                        `<button class="btn-approve" onclick="approveAction('${inc.incident_id}')">Approve</button>` : ''}
+                    ${isProcessed ? `<span style="color:#00ff88;font-size:12px;">✅ Processed</span>` : ''}
+                </div>
+            </td>
+            <td>
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                    <div style="font-size:11px;color:#8899aa;">${noteText || 'No notes'}</div>
+                    ${!isProcessed ? `
+                        <div style="display:flex;gap:4px;">
+                            <input type="text" id="note-${inc.incident_id}" placeholder="Add note..." style="padding:4px 8px;border-radius:4px;border:1px solid #1a2a3a;background:#0a0e17;color:#e0e0e0;font-size:11px;width:120px;">
+                            <button onclick="addNote('${inc.incident_id}')" style="padding:2px 8px;border-radius:4px;border:none;background:#00d4ff;color:#0a0a0a;cursor:pointer;font-size:10px;">Add</button>
+                        </div>
+                    ` : ''}
+                </div>
+            </td>
+            <td style="font-size:11px;color:#556677;">${timestamp}</td>
+        </tr>
+    `;
+}
+
 function renderIncidents() {
     const tableBody = document.getElementById('incidentTable');
     
@@ -28,54 +80,27 @@ function renderIncidents() {
         return;
     }
     
+    // Separate pending and processed
+    const pending = incidents.filter(i => !i.resolved && !i.approved && !i.denied);
+    const processed = incidents.filter(i => i.resolved || i.approved || i.denied);
+    
     let html = '';
-    incidents.slice().reverse().forEach(inc => {
-        const score = inc.correlation_score || 0;
-        const band = inc.band || 'N/A';
-        const action = inc.action || 'N/A';
-        const mitre = inc.mitre_technique || 'N/A';
-        const timestamp = inc.timestamp ? new Date(inc.timestamp).toLocaleString() : 'N/A';
-        const status = inc.outcome || 'pending';
-        const statusClass = status === 'TRUE_POSITIVE' ? 'status-validated' : (status === 'FALSE_POSITIVE' ? 'status-pending' : (status === 'resolved' ? 'status-resolved' : 'status-pending'));
-        const statusLabel = status === 'TRUE_POSITIVE' ? '✅ Validated' : (status === 'FALSE_POSITIVE' ? '❌ False' : (status === 'resolved' ? '🔒 Resolved' : '⏳ Pending'));
-        const notes = inc.notes || [];
-        const noteText = notes.length > 0 ? notes[notes.length - 1].text : '';
-        
-        html += `
-            <tr id="row-${inc.incident_id}">
-                <td><strong>${inc.incident_id || 'N/A'}</strong></td>
-                <td><span style="color:#00d4ff;font-weight:bold;">${inc.event?.source_ip || 'Unknown'}</span></td>
-                <td>${inc.event?.event_type || 'Unknown'}</td>
-                <td><span class="score ${score < 30 ? 'low' : (score < 60 ? 'medium' : 'high')}">${score}</span></td>
-                <td>${band}</td>
-                <td>${action}</td>
-                <td>${mitre}</td>
-                <td><span class="status-badge ${statusClass}">${statusLabel}</span></td>
-                <td>
-                    <div class="action-buttons">
-                        ${!inc.outcome ? `
-                            <button class="btn-tp" onclick="validateIncident('${inc.incident_id}', 'TRUE_POSITIVE')">✅ Correct Catch</button>
-                            <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">❌ False Alarm</button>
-                            <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">⚠️ Missed Attack</button>
-                        ` : ''}
-                        ${inc.outcome && !inc.resolved ? `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>` : ''}
-                        ${inc.action && ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'].includes(inc.action) && !inc.approved && !inc.denied ? 
-                            `<button class="btn-approve" onclick="approveAction('${inc.incident_id}')">Approve</button>` : ''}
-                    </div>
-                </td>
-                <td>
-                    <div style="display:flex;flex-direction:column;gap:4px;">
-                        <div style="font-size:11px;color:#8899aa;">${noteText || 'No notes'}</div>
-                        <div style="display:flex;gap:4px;">
-                            <input type="text" id="note-${inc.incident_id}" placeholder="Add note..." style="padding:4px 8px;border-radius:4px;border:1px solid #1a2a3a;background:#0a0e17;color:#e0e0e0;font-size:11px;width:120px;">
-                            <button onclick="addNote('${inc.incident_id}')" style="padding:2px 8px;border-radius:4px;border:none;background:#00d4ff;color:#0a0a0a;cursor:pointer;font-size:10px;">Add</button>
-                        </div>
-                    </div>
-                </td>
-                <td style="font-size:11px;color:#556677;">${timestamp}</td>
-            </tr>
-        `;
-    });
+    
+    // Show pending first
+    if (pending.length > 0) {
+        html += `<tr><td colspan="11" style="background:#0a1a2a;color:#ffaa00;padding:8px 12px;font-weight:bold;">⏳ Pending Incidents (${pending.length})</td></tr>`;
+        pending.slice().reverse().forEach(inc => {
+            html += renderIncidentRow(inc);
+        });
+    }
+    
+    // Show processed
+    if (processed.length > 0) {
+        html += `<tr><td colspan="11" style="background:#0a1a2a;color:#00ff88;padding:8px 12px;font-weight:bold;">✅ Processed Incidents (${processed.length})</td></tr>`;
+        processed.slice().reverse().forEach(inc => {
+            html += renderIncidentRow(inc);
+        });
+    }
     
     tableBody.innerHTML = html;
 }
@@ -157,33 +182,56 @@ async function resolveIncident(incidentId) {
 
 // ── Approve Action ────────────────────────────────────────────────────
 async function approveAction(incidentId) {
-    if (!confirm(`Approve action for ${incidentId}?`)) return;
+    if (!confirm(`Approve action for ${incidentId}? This will execute the enforcement action.`)) return;
+    
     try {
         const response = await fetch(`${API_URL}/api/approve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ incident_id: incidentId })
         });
-        const data = await response.json();
+        
+        const text = await response.text();
+        let data;
+        try {
+            data = JSON.parse(text);
+        } catch (e) {
+            console.error('Response was not JSON:', text.substring(0, 200));
+            alert('Server error: Received HTML instead of JSON. Please check the server logs.');
+            return;
+        }
+        
         if (data.success) {
-            alert(`✅ Action for ${incidentId} approved`);
+            alert(`✅ Action for ${incidentId} approved and executed`);
             loadIncidents();
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
         }
     } catch (error) {
+        console.error('Error approving action:', error);
         alert('Network error: ' + error.message);
     }
 }
 
 // ── Approve Pending ──────────────────────────────────────────────────
 async function approvePending(approvalId) {
-    if (!confirm(`Approve ${approvalId}?`)) return;
+    if (!confirm(`Approve action ${approvalId}?`)) return;
+    
     try {
         const response = await fetch(`${API_URL}/api/approve/${approvalId}`, {
             method: 'POST'
         });
-        const data = await response.json();
+        
+        const text = await response.text();
+        let data;
+        try {
+            data = JSON.parse(text);
+        } catch (e) {
+            console.error('Response was not JSON:', text.substring(0, 200));
+            alert('Server error: Received HTML instead of JSON.');
+            return;
+        }
+        
         if (data.success) {
             alert(`✅ Approval ${approvalId} approved`);
             loadIncidents();
@@ -191,6 +239,7 @@ async function approvePending(approvalId) {
             alert('Error: ' + (data.error || 'Unknown error'));
         }
     } catch (error) {
+        console.error('Error approving:', error);
         alert('Network error: ' + error.message);
     }
 }

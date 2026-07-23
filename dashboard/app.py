@@ -349,6 +349,7 @@ def approve_action():
             if inc.get('incident_id') == incident_id:
                 inc['approved'] = True
                 inc['approved_at'] = datetime.now().isoformat()
+                inc['status'] = 'processed'  # Mark as processed
                 return jsonify({
                     'success': True,
                     'incident': inc,
@@ -358,7 +359,6 @@ def approve_action():
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-
 
 @app.route('/api/pending_approvals', methods=['GET'])
 def get_pending_approvals():
