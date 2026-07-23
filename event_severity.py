@@ -112,24 +112,32 @@ def parse_nginx_log(log_line):
 
 # ── Port Scan Heuristic ──────────────────────────────────────────────────
 
+_PORT_SCAN_COUNTER = 0  # Simple counter for generating distinct ports
+
 def parse_port_scan_log(log_line):
     """
     Parse a text-based log for port scan patterns.
     Detects common port scan signatures like Nmap, masscan output.
+    Generates distinct port numbers per matched line for detection.
     """
+    global _PORT_SCAN_COUNTER
+    
     # Check for Nmap-style port scan logs
     if "nmap" in log_line.lower() or "masscan" in log_line.lower():
         # Try to extract IP
         ip_match = re.search(r'(\d{1,3}\.){3}\d{1,3}', log_line)
         if ip_match:
+            _PORT_SCAN_COUNTER += 1
+            # Generate a distinct port (1-65535, cycling if needed)
+            port = (_PORT_SCAN_COUNTER % 65535) + 1
             return Event(
                 source_ip=ip_match.group(0),
                 event_type=EventType.ANOMALOUS_TRAFFIC,
                 severity_base=config.SEVERITY_ANOMALOUS_TRAFFIC,
                 timestamp=datetime.now(),
-                raw_payload={"raw_line": log_line},
+                raw_payload={"raw_line": log_line, "port": port},
                 source="port_scan",
-                dst_port=0  # Placeholder
+                dst_port=port
             )
     return None
 

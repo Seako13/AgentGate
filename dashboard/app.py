@@ -38,7 +38,6 @@ feedback_loop = FeedbackLoop()
 
 incident_history = []
 counter = 0
-llm_response = None  # Initialize for scope
 
 
 # ── Serve Frontend ────────────────────────────────────────────────────────
@@ -77,7 +76,7 @@ def stats():
 
 @app.route('/api/process_log', methods=['POST'])
 def process_log():
-    global counter, llm_response
+    global counter
     
     try:
         data = request.get_json()
@@ -139,7 +138,7 @@ def process_log():
         llm_reasoning = "No LLM reasoning available"
         llm_classification = "SUSPICIOUS"
         llm_risk_score = correlation_score
-        llm_response = None  # Reset per incident
+        llm_response = None  # Local variable — safe for concurrent requests
 
         if correlation_score >= 30:
             try:
@@ -244,7 +243,15 @@ def process_log():
             incident_obj.llm_risk_score = llm_response.risk_score
         feedback_loop.add_incident(incident_obj)
 
-        # ── 12. Check if retraining should run ─────────────────────────────────
+        # ── 12. Check LLM vs Correlation divergence ────────────────────────────
+        if llm_response and hasattr(llm_response, 'risk_score'):
+            feedback_loop.check_divergence(
+                incident_id=result['incident_id'],
+                llm_risk_score=llm_response.risk_score,
+                correlation_score=correlation_score
+            )
+
+        # ── 13. Check if retraining should run ─────────────────────────────────
         if feedback_loop.retrain_triggered:
             feedback_loop.run_retraining()
 
