@@ -112,7 +112,7 @@ def process_log():
         
         # ── 3. Correlate ──────────────────────────────────────────────────────
         correlation_engine.add_event(event)
-        correlation_engine.reclassify_window(event.source_ip)  # Fix: reclassify entire window
+        correlation_engine.reclassify_window(event.source_ip)
         window_result = correlation_engine.evaluate_window(event.source_ip)
         correlation_score = window_result['risk_score']
         
@@ -220,6 +220,7 @@ def process_log():
             'approved': False,
             'denied': False,
             'resolved': False,
+            'processed': False,
             'notes': [],
             'timestamp': datetime.now().isoformat()
         }
@@ -298,6 +299,7 @@ def resolve_incident():
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 inc['resolved'] = True
+                inc['processed'] = True
                 inc['resolved_at'] = datetime.now().isoformat()
                 return jsonify({
                     'success': True,
@@ -348,8 +350,8 @@ def approve_action():
         for inc in incident_history:
             if inc.get('incident_id') == incident_id:
                 inc['approved'] = True
+                inc['processed'] = True
                 inc['approved_at'] = datetime.now().isoformat()
-                inc['status'] = 'processed'  # Mark as processed
                 return jsonify({
                     'success': True,
                     'incident': inc,
@@ -360,6 +362,7 @@ def approve_action():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+
 @app.route('/api/pending_approvals', methods=['GET'])
 def get_pending_approvals():
     try:
@@ -368,7 +371,8 @@ def get_pending_approvals():
             needs_approval = (
                 inc.get('action') in ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'] and
                 not inc.get('approved', False) and
-                not inc.get('denied', False)
+                not inc.get('denied', False) and
+                not inc.get('processed', False)
             )
             if needs_approval:
                 pending.append({
@@ -390,6 +394,7 @@ def deny_action(approval_id):
             if inc.get('incident_id') == approval_id:
                 inc['approved'] = False
                 inc['denied'] = True
+                inc['processed'] = True
                 inc['denied_at'] = datetime.now().isoformat()
                 return jsonify({
                     'success': True,
