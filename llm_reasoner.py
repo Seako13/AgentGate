@@ -134,11 +134,12 @@ Return ONLY the JSON object. No other text.
             )
 
         except Exception as e:
+            # Fallback — risk_score 50 is CONTAIN band (WATCH_MAX=49, CONTAIN starts at 50)
             return LLMResponse(
                 classification="SUSPICIOUS",
                 mitre_tactic="Unknown",
                 mitre_technique="Unknown",
-                risk_score=50,  # Default to Watch band
+                risk_score=50,  # CONTAIN band — safe fallback
                 reasoning=f"LLM call failed, falling back to ML-only scoring. Error: {e}",
                 recommended_action="ALERT",
                 raw_response=None,

@@ -1,6 +1,6 @@
 """
 AgentGate — Backend API Server (Mercedes F1 Edition)
-All fixes applied: SECRET_KEY, LLM wiring, honeypot, mobile alerts, classify_event
+All fixes applied: SECRET_KEY, LLM wiring, honeypot, mobile alerts, classify_event, feedback loop, Nginx parsing
 """
 
 import os
@@ -22,7 +22,7 @@ app.config['SECRET_KEY'] = SECRET_KEY
 CORS(app)
 
 # ── Import AgentGate Modules ──────────────────────────────────────────────
-from event_severity import parse_auth_log, classify_event
+from event_severity import parse_auth_log, parse_nginx_log, parse_network_traffic, classify_event
 from correlation_engine import CorrelationEngine
 from threat_intel import ThreatIntel
 from risk_bands import get_band
@@ -30,12 +30,14 @@ from enforcement_engine import EnforcementEngine
 from llm_reasoner import LLMReasoner
 from honeypot_router import HoneypotRouter
 from mobile_alerts import MobileAlertService
+from feedback_loop import FeedbackLoop, Incident
 
 # ── Initialize Components ────────────────────────────────────────────────
 correlation_engine = CorrelationEngine()
 threat_intel = ThreatIntel()
 enforcement_engine = EnforcementEngine(environment="cloud")
 honeypot_router = HoneypotRouter()
+feedback_loop = FeedbackLoop()
 
 incident_history = []
 counter = 0
@@ -86,8 +88,20 @@ def process_log():
         if not log_line:
             return jsonify({'error': 'No log line'}), 400
         
-        # ── 1. Parse the log ──────────────────────────────────────────────────
+        # ── 1. Parse the log (try all formats) ──────────────────────────────
+        event = None
+        
+        # Try auth.log format first
         event = parse_auth_log(log_line)
+        
+        # If that fails, try Nginx format
+        if not event:
+            event = parse_nginx_log(log_line)
+        
+        # If still nothing, try network traffic format
+        if not event:
+            event = parse_network_traffic({"raw": log_line})
+        
         if not event:
             return jsonify({'status': 'skipped', 'reason': 'Unrecognized log format'})
         
@@ -98,6 +112,7 @@ def process_log():
         
         # ── 3. Correlate ──────────────────────────────────────────────────────
         correlation_engine.add_event(event)
+        correlation_engine.reclassify_window(event.source_ip)  # Fix: reclassify entire window
         window_result = correlation_engine.evaluate_window(event.source_ip)
         correlation_score = window_result['risk_score']
         
@@ -210,6 +225,20 @@ def process_log():
         }
         
         incident_history.append(result)
+        
+        # ── 11. Feedback Loop ──────────────────────────────────────────────────
+        incident_obj = Incident(
+            incident_id=result['incident_id'],
+            source_ip=event.source_ip,
+            event_type=event.event_type,
+            risk_score=correlation_score,
+            action_taken=action,
+            timestamp=datetime.now()
+        )
+        if llm_response and hasattr(llm_response, 'risk_score'):
+            incident_obj.llm_risk_score = llm_response.risk_score
+        feedback_loop.add_incident(incident_obj)
+        
         return jsonify(result)
         
     except Exception as e:
@@ -225,6 +254,7 @@ def clear():
     global incident_history, counter
     incident_history.clear()
     counter = 0
+    feedback_loop.incidents = []
     return jsonify({'success': True})
 
 
@@ -244,6 +274,10 @@ def validate_incident():
             if inc.get('incident_id') == incident_id:
                 inc['outcome'] = outcome
                 inc['validated_at'] = datetime.now().isoformat()
+                
+                # Also update the feedback loop
+                feedback_loop.validate_incident(incident_id, outcome)
+                
                 return jsonify({
                     'success': True,
                     'incident': inc,

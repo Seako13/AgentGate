@@ -1,5 +1,5 @@
 """
-AgentGate — Multi-Vector Correlation Engine (Phase 2 + Phase 3)
+AgentGate — Multi-Vector Correlation Engine (Phase 2)
 """
 
 from datetime import datetime, timedelta
@@ -13,7 +13,6 @@ _COORDINATED_TYPES = {
     EventType.MALICIOUS_WEB_REQUEST,
 }
 
-
 class CorrelationEngine:
     def __init__(self):
         self._windows = {}
@@ -24,6 +23,21 @@ class CorrelationEngine:
             self._windows[ip] = []
         self._windows[ip].append(event)
         self._purge_old(ip, event.timestamp)
+
+    def reclassify_window(self, source_ip: str) -> None:
+        """Reclassify all events in a window after brute-force is detected."""
+        events = self._windows.get(source_ip, [])
+        if len(events) < config.SSH_BRUTE_FORCE_THRESHOLD:
+            return
+        
+        # Count failed logins
+        failed_logins = [e for e in events if e.event_type == "FAILED_LOGIN"]
+        if len(failed_logins) >= config.SSH_BRUTE_FORCE_THRESHOLD:
+            # Upgrade all FAILED_LOGIN events to SSH_BRUTE_FORCE
+            for event in events:
+                if event.event_type == "FAILED_LOGIN":
+                    event.event_type = "SSH_BRUTE_FORCE"
+                    event.severity_base = config.SEVERITY_SSH_BRUTE_FORCE
 
     def evaluate_window(self, source_ip):
         events = self._windows.get(source_ip, [])
