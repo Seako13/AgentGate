@@ -39,6 +39,7 @@ class LLMReasoner:
         self.api_key = os.getenv("GROQ_API_KEY")
         if not self.api_key:
             raise ValueError("GROQ_API_KEY not found in .env file")
+        # Initialize the Groq client with the API key
         self.client = Groq(api_key=self.api_key)
 
     def build_prompt(self, event_data: dict) -> str:
@@ -109,7 +110,7 @@ Return ONLY the JSON object. No other text.
         prompt = self.build_prompt(event_data)
 
         try:
-            # Make the API call
+            # Make the API call with the correct client initialization
             completion = self.client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
                 messages=[

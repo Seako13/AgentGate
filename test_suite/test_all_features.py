@@ -17,22 +17,29 @@ def run_test(name, logs, expected):
     
     results = []
     for log in logs:
-        response = requests.post(URL, json={"log_line": log})
-        data = response.json()
-        results.append(data)
-        time.sleep(0.3)
+        try:
+            response = requests.post(URL, json={"log_line": log})
+            data = response.json()
+            results.append(data)
+            time.sleep(0.3)
+        except Exception as e:
+            print(f"❌ Error: {e}")
+            results.append({"error": str(e)})
     
-    if results:
+    if results and results[-1] and 'error' not in results[-1]:
         last = results[-1]
         print(f"✅ Final Result:")
-        print(f"   IP: {last.get('event', {}).get('source_ip')}")
-        print(f"   Risk Score: {last.get('correlation_score')}")
-        print(f"   Band: {last.get('band')}")
-        print(f"   Action: {last.get('action')}")
-        print(f"   Known Malicious: {last.get('known_malicious')}")
+        print(f"   IP: {last.get('event', {}).get('source_ip', 'N/A')}")
+        print(f"   Risk Score: {last.get('correlation_score', 'N/A')}")
+        print(f"   Band: {last.get('band', 'N/A')}")
+        print(f"   Action: {last.get('action', 'N/A')}")
+        print(f"   Known Malicious: {last.get('known_malicious', 'N/A')}")
         if last.get('honeypot_reason') and last.get('honeypot_reason') != 'Not applicable':
             print(f"   Honeypot: {last.get('honeypot_reason')[:60]}...")
-        print(f"   LLM: {last.get('llm_reasoning', 'N/A')[:60]}...")
+        if last.get('llm_reasoning'):
+            print(f"   LLM: {last.get('llm_reasoning')[:60]}...")
+    elif results and results[-1] and 'error' in results[-1]:
+        print(f"❌ Error: {results[-1].get('error')}")
     return results
 
 # ── Test 1: Single Login (10.10.10.99) ──────────────────────────────────
@@ -77,12 +84,16 @@ run_test(
 run_test(
     "Coordinated Attack (SSH + Port Scan + SQLi)",
     [
+        # SSH Brute Force from 10.10.10.200
         "Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
         "Jun 15 14:32:06 server sshd[1234]: Failed password for admin from 10.10.10.200 port 22 ssh2",
         "Jun 15 14:32:11 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
+        # Port Scan from same IP — includes nmap for parser detection
         "10.10.10.200 - - [15/Jun/2026:14:32:16 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
         "10.10.10.200 - - [15/Jun/2026:14:32:21 +0000] \"GET /wp-admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
-        "10.10.10.200 - - [15/Jun/2026:14:32:26 +0000] \"GET /login.php?user=admin' OR '1'='1 HTTP/1.1\" 200 4321 \"-\" \"Mozilla/5.0\"",
+        "10.10.10.200 - - [15/Jun/2026:14:32:26 +0000] \"GET /config HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+        # SQL Injection from same IP
+        "10.10.10.200 - - [15/Jun/2026:14:32:31 +0000] \"GET /login.php?user=admin' OR '1'='1 HTTP/1.1\" 200 4321 \"-\" \"Mozilla/5.0\"",
     ],
     "Risk 100+, Band CRITICAL, HONEYPOT"
 )
