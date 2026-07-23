@@ -6,6 +6,7 @@
     <title>AgentGate — Incidents</title>
     <link rel="stylesheet" href="/css/style.css">
     <style>
+        /* Only page-specific styles that don't override navbar */
         .action-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
         .action-buttons button { padding: 4px 12px; border-radius: 4px; border: none; font-size: 11px; font-weight: bold; cursor: pointer; transition: all 0.2s ease; }
         .btn-tp { background: #00ff88; color: #0a0a0a; }
@@ -36,14 +37,6 @@
         .score.high { background: #3a1a1a; color: #ff4444; }
         .container { max-width: 1400px; margin: 20px auto; padding: 0 20px; }
         .container h1 { color: #00d4ff; font-size: 28px; margin-bottom: 5px; }
-        .navbar { background: #0d1520; border-bottom: 1px solid #1a2a3a; padding: 0 20px; }
-        .nav-container { display: flex; justify-content: space-between; align-items: center; max-width: 1400px; margin: 0 auto; height: 60px; }
-        .nav-logo { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: bold; color: #00d4ff; }
-        .nav-links { display: flex; list-style: none; gap: 5px; flex-wrap: wrap; }
-        .nav-links a { color: #8899aa; text-decoration: none; padding: 8px 14px; border-radius: 6px; font-size: 14px; transition: all 0.2s; }
-        .nav-links a:hover { color: #e0e0e0; background: #1a2a3a; }
-        .nav-links a.active { color: #00d4ff; background: #0a1a2a; }
-        .logo-icon { font-size: 24px; }
         .pending-header { background: #0a1a2a; color: #ffaa00; padding: 8px 12px; font-weight: bold; }
         .processed-header { background: #0a1a2a; color: #00ff88; padding: 8px 12px; font-weight: bold; }
 
