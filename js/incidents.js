@@ -1,11 +1,19 @@
-// AgentGate — Incidents Page (Full Interactive)
+// AgentGate — Incidents Page (Full Interactive with RBAC)
 
 const API_URL = window.location.origin;
 let incidents = [];
 let pendingApprovals = [];
+let currentUserRole = 'read_only';
+let currentUserPermissions = {};
 
 async function loadIncidents() {
     try {
+        // Get user permissions first
+        const userResponse = await fetch(`${API_URL}/api/me`);
+        const userData = await userResponse.json();
+        currentUserRole = userData.role || 'read_only';
+        currentUserPermissions = userData.permissions || {};
+
         const response = await fetch(`${API_URL}/api/stats`);
         const data = await response.json();
         incidents = data.incident_history || [];
@@ -32,7 +40,44 @@ function renderIncidentRow(inc) {
     const notes = inc.notes || [];
     const noteText = notes.length > 0 ? notes[notes.length - 1].text : '';
     const isProcessed = inc.resolved || inc.approved || inc.denied;
-    
+
+    // ── Permission Checks ──
+    const canValidate = currentUserPermissions.validate_incidents || currentUserRole === 'super_admin';
+    const canResolve = currentUserPermissions.resolve_incidents || currentUserRole === 'super_admin';
+    const canApprove = currentUserPermissions.approve_actions || currentUserRole === 'super_admin';
+    const canAddNotes = currentUserPermissions.add_notes || currentUserRole === 'super_admin';
+
+    let actionButtons = '';
+
+    if (!inc.outcome && !isProcessed && canValidate) {
+        actionButtons = `
+            <button class="btn-tp" onclick="validateIncident('${inc.incident_id}', 'TRUE_POSITIVE')">✅ Correct Catch</button>
+            <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">❌ False Alarm</button>
+            <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">⚠️ Missed Attack</button>
+        `;
+    } else if (!inc.outcome && !isProcessed && !canValidate) {
+        actionButtons = `<span class="locked-action">🔒 Read-Only</span>`;
+    }
+
+    if (inc.outcome && !inc.resolved && !isProcessed && canResolve) {
+        actionButtons += `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>`;
+    }
+
+    if (inc.action && ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'].includes(inc.action) && !inc.approved && !inc.denied && !isProcessed && canApprove) {
+        actionButtons += `<button class="btn-approve" onclick="approveAction('${inc.incident_id}')">Approve</button>`;
+    }
+
+    if (isProcessed) {
+        actionButtons = `<span style="color:#00ff88;font-size:12px;">✅ Processed</span>`;
+    }
+
+    const notesHtml = canAddNotes ? `
+        <div style="display:flex;gap:4px;">
+            <input type="text" id="note-${inc.incident_id}" placeholder="Add note..." style="padding:4px 8px;border-radius:4px;border:1px solid #1a2a3a;background:#0a0e17;color:#e0e0e0;font-size:11px;width:120px;">
+            <button onclick="addNote('${inc.incident_id}')" style="padding:2px 8px;border-radius:4px;border:none;background:#00d4ff;color:#0a0a0a;cursor:pointer;font-size:10px;">Add</button>
+        </div>
+    ` : `<span class="locked-action">🔒 Read-Only</span>`;
+
     return `
         <tr id="row-${inc.incident_id}" style="${isProcessed ? 'opacity:0.6;' : ''}">
             <td><strong>${inc.incident_id || 'N/A'}</strong></td>
@@ -43,30 +88,8 @@ function renderIncidentRow(inc) {
             <td>${action}</td>
             <td>${mitre}</td>
             <td><span class="status-badge ${statusClass}">${statusLabel}</span></td>
-            <td>
-                <div class="action-buttons">
-                    ${!inc.outcome && !isProcessed ? `
-                        <button class="btn-tp" onclick="validateIncident('${inc.incident_id}', 'TRUE_POSITIVE')">✅ Correct Catch</button>
-                        <button class="btn-fp" onclick="validateIncident('${inc.incident_id}', 'FALSE_POSITIVE')">❌ False Alarm</button>
-                        <button class="btn-fn" onclick="validateIncident('${inc.incident_id}', 'FALSE_NEGATIVE')">⚠️ Missed Attack</button>
-                    ` : ''}
-                    ${inc.outcome && !inc.resolved && !isProcessed ? `<button class="btn-resolve" onclick="resolveIncident('${inc.incident_id}')">Resolve</button>` : ''}
-                    ${inc.action && ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'].includes(inc.action) && !inc.approved && !inc.denied && !isProcessed ? 
-                        `<button class="btn-approve" onclick="approveAction('${inc.incident_id}')">Approve</button>` : ''}
-                    ${isProcessed ? `<span style="color:#00ff88;font-size:12px;">✅ Processed</span>` : ''}
-                </div>
-            </td>
-            <td>
-                <div style="display:flex;flex-direction:column;gap:4px;">
-                    <div style="font-size:11px;color:#8899aa;">${noteText || 'No notes'}</div>
-                    ${!isProcessed ? `
-                        <div style="display:flex;gap:4px;">
-                            <input type="text" id="note-${inc.incident_id}" placeholder="Add note..." style="padding:4px 8px;border-radius:4px;border:1px solid #1a2a3a;background:#0a0e17;color:#e0e0e0;font-size:11px;width:120px;">
-                            <button onclick="addNote('${inc.incident_id}')" style="padding:2px 8px;border-radius:4px;border:none;background:#00d4ff;color:#0a0a0a;cursor:pointer;font-size:10px;">Add</button>
-                        </div>
-                    ` : ''}
-                </div>
-            </td>
+            <td><div class="action-buttons">${actionButtons}</div></td>
+            <td><div style="display:flex;flex-direction:column;gap:4px;"><div style="font-size:11px;color:#8899aa;">${noteText || 'No notes'}</div>${notesHtml}</div></td>
             <td style="font-size:11px;color:#556677;">${timestamp}</td>
         </tr>
     `;
@@ -180,23 +203,20 @@ async function resolveIncident(incidentId) {
 // ── Approve Action ────────────────────────────────────────────────────
 async function approveAction(incidentId) {
     if (!confirm(`Approve action for ${incidentId}?`)) return;
-    
     try {
         const response = await fetch(`${API_URL}/api/approve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ incident_id: incidentId })
         });
-        
         const data = await response.json();
         if (data.success) {
-            alert(`✅ Action for ${incidentId} approved and executed`);
+            alert(`✅ Action for ${incidentId} approved`);
             loadIncidents();
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
         }
     } catch (error) {
-        console.error('Error approving action:', error);
         alert('Network error: ' + error.message);
     }
 }
@@ -204,14 +224,12 @@ async function approveAction(incidentId) {
 // ── Approve Pending ──────────────────────────────────────────────────
 async function approvePending(approvalId) {
     if (!confirm(`Approve action ${approvalId}?`)) return;
-    
     try {
         const response = await fetch(`${API_URL}/api/approve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ incident_id: approvalId })
         });
-        
         const data = await response.json();
         if (data.success) {
             alert(`✅ Approval ${approvalId} approved`);
@@ -220,7 +238,6 @@ async function approvePending(approvalId) {
             alert('Error: ' + (data.error || 'Unknown error'));
         }
     } catch (error) {
-        console.error('Error approving:', error);
         alert('Network error: ' + error.message);
     }
 }

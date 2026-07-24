@@ -925,3 +925,21 @@ footer span {
     .hero-buttons { flex-direction: column; align-items: center; }
     .btn { width: 100%; max-width: 280px; }
 }
+
+/* ── Locked Action (Read-Only) ── */
+.locked-action {
+    color: #556677;
+    font-size: 11px;
+    cursor: not-allowed;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 4px;
+    border: 1px dashed #1a2a3a;
+}
+.locked-action:hover::after {
+    content: " — Requires Analyst or higher role";
+    color: #8899aa;
+}

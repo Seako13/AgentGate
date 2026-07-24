@@ -39,6 +39,11 @@
         .panel h2 { font-size: 14px; color: #8899aa; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #1a2a3a; padding-bottom: 10px; }
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
         .empty { text-align: center; color: #556677; padding: 40px 0; }
+        .access-denied { text-align: center; padding: 60px 20px; }
+        .access-denied h2 { color: #ff4444; font-size: 28px; margin-bottom: 10px; }
+        .access-denied p { color: #8899aa; font-size: 16px; }
+        .access-denied .btn { margin-top: 20px; }
+        .locked-action { color: #556677; font-size: 11px; cursor: not-allowed; display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; background: rgba(255,255,255,0.03); border-radius: 4px; border: 1px dashed #1a2a3a; }
     </style>
 </head>
 <body>
@@ -60,39 +65,8 @@
         </div>
     </nav>
 
-    <div class="container">
-        <h1>👥 User Management</h1>
-        <p style="color:#8899aa;">Create, manage, and assign roles to users</p>
-
-        <div class="grid-2">
-            <div class="panel">
-                <h2>➕ Create New User</h2>
-                <div class="form-group">
-                    <label>Username</label>
-                    <input type="text" id="newUsername" placeholder="Enter username">
-                </div>
-                <div class="form-group">
-                    <label>Password</label>
-                    <input type="password" id="newPassword" placeholder="Enter password (min 10 chars)">
-                </div>
-                <div class="form-group">
-                    <label>Role</label>
-                    <select id="newRole">
-                        <option value="analyst">Analyst</option>
-                        <option value="read_only">Read-Only</option>
-                        <option value="super_admin">Super Admin</option>
-                    </select>
-                </div>
-                <button class="btn btn-primary" onclick="createUser()">Create User</button>
-            </div>
-
-            <div class="panel">
-                <h2>📋 User List</h2>
-                <div id="userList">
-                    <div class="empty">Loading users...</div>
-                </div>
-            </div>
-        </div>
+    <div class="container" id="userManagementContainer">
+        <!-- Content will be loaded by JS -->
     </div>
 
     <script>
@@ -165,6 +139,9 @@
                     document.addEventListener('keydown', resetInactivityTimer);
                     document.addEventListener('mousemove', resetInactivityTimer);
 
+                    // Load user management content
+                    loadUserManagement();
+
                 } else {
                     authLink.innerHTML = '🔑 Sign In';
                     authLink.href = '/pages/login.html';
@@ -233,9 +210,86 @@
         }
 
         // ── User Management ────────────────────────────────────────────
+        async function loadUserManagement() {
+            const container = document.getElementById('userManagementContainer');
+
+            try {
+                const response = await fetch('/api/me');
+                const userData = await response.json();
+
+                // Check if user is Super Admin
+                if (userData.role !== 'super_admin') {
+                    container.innerHTML = `
+                        <div class="access-denied">
+                            <h2>⛔ Access Denied</h2>
+                            <p>You need <strong style="color:#ffd700;">Super Admin</strong> privileges to manage users.</p>
+                            <a href="/pages/dashboard.html" class="btn btn-primary">Go to Dashboard</a>
+                        </div>
+                    `;
+                    return;
+                }
+
+                // Render user management UI
+                container.innerHTML = `
+                    <h1>👥 User Management</h1>
+                    <p style="color:#8899aa;">Create, manage, and assign roles to users</p>
+
+                    <div class="grid-2">
+                        <div class="panel">
+                            <h2>➕ Create New User</h2>
+                            <div class="form-group">
+                                <label>Username</label>
+                                <input type="text" id="newUsername" placeholder="Enter username">
+                            </div>
+                            <div class="form-group">
+                                <label>Password</label>
+                                <input type="password" id="newPassword" placeholder="Enter password (min 10 chars)">
+                            </div>
+                            <div class="form-group">
+                                <label>Role</label>
+                                <select id="newRole">
+                                    <option value="analyst">Analyst</option>
+                                    <option value="read_only">Read-Only</option>
+                                    <option value="super_admin">Super Admin</option>
+                                </select>
+                            </div>
+                            <button class="btn btn-primary" onclick="createUser()">Create User</button>
+                        </div>
+
+                        <div class="panel">
+                            <h2>📋 User List</h2>
+                            <div id="userList">
+                                <div class="empty">Loading users...</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                loadUsers();
+
+            } catch (error) {
+                console.error('Error loading user management:', error);
+                container.innerHTML = `
+                    <div class="access-denied">
+                        <h2>⚠️ Error</h2>
+                        <p>Could not load user management. Please try again.</p>
+                        <a href="/pages/dashboard.html" class="btn btn-primary">Go to Dashboard</a>
+                    </div>
+                `;
+            }
+        }
+
         async function loadUsers() {
             try {
                 const response = await fetch('/api/users');
+                
+                if (response.status === 403) {
+                    document.getElementById('userList').innerHTML = `
+                        <div class="empty" style="color:#ff4444;">⛔ Permission denied. You need Super Admin privileges.</div>
+                    `;
+                    return;
+                }
+
                 const data = await response.json();
                 const container = document.getElementById('userList');
 
@@ -351,7 +405,6 @@
         document.addEventListener('DOMContentLoaded', function() {
             checkAuth();
             updateAuthState();
-            loadUsers();
             setInterval(updateAuthState, 30000);
         });
     </script>
