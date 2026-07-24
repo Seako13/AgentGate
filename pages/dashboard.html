@@ -7,75 +7,19 @@
     <link rel="stylesheet" href="/css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
-        /* ── Role Badge ── */
-        .role-badge {
-            display: inline-block;
-            padding: 4px 12px;
-            border-radius: 20px;
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-left: 8px;
-            vertical-align: middle;
-        }
-        .role-super_admin {
-            background: rgba(255, 215, 0, 0.15);
-            color: #ffd700;
-            border: 1px solid rgba(255, 215, 0, 0.3);
-        }
-        .role-analyst {
-            background: rgba(0, 212, 255, 0.15);
-            color: #00d4ff;
-            border: 1px solid rgba(0, 212, 255, 0.3);
-        }
-        .role-read_only {
-            background: rgba(255, 255, 255, 0.08);
-            color: #8899aa;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .nav-links .user-name {
-            color: #00d4ff;
-            cursor: pointer;
-            padding: 8px 14px;
-            border-radius: 6px;
-            transition: all 0.2s;
-            font-weight: 600;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .nav-links .user-name:hover {
-            background: rgba(255, 68, 68, 0.1);
-            color: #ff4444;
-        }
-        .nav-links .user-name .logout-hint {
-            display: none;
-            color: #ff4444;
-        }
-        .nav-links .user-name:hover .logout-hint {
-            display: inline;
-        }
-        .nav-links .user-name:hover .user-label {
-            display: none;
-        }
-        .nav-links .login-link {
-            color: #00d4ff !important;
-            font-weight: 700;
-        }
-        .nav-links .login-link:hover {
-            background: rgba(0, 212, 255, 0.1) !important;
-        }
-        .session-timer {
-            color: #556677;
-            font-size: 11px;
-            padding: 8px 10px;
-            opacity: 0.7;
-        }
-        .session-timer.warning {
-            color: #ffaa00;
-            opacity: 1;
-        }
+        .role-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-left: 8px; vertical-align: middle; }
+        .role-super_admin { background: rgba(255,215,0,0.15); color: #ffd700; border: 1px solid rgba(255,215,0,0.3); }
+        .role-analyst { background: rgba(0,212,255,0.15); color: #00d4ff; border: 1px solid rgba(0,212,255,0.3); }
+        .role-read_only { background: rgba(255,255,255,0.08); color: #8899aa; border: 1px solid rgba(255,255,255,0.1); }
+        .nav-links .user-name { color: #00d4ff; cursor: pointer; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .nav-links .user-name:hover { background: rgba(255,68,68,0.1); color: #ff4444; }
+        .nav-links .user-name .logout-hint { display: none; color: #ff4444; }
+        .nav-links .user-name:hover .logout-hint { display: inline; }
+        .nav-links .user-name:hover .user-label { display: none; }
+        .nav-links .login-link { color: #00d4ff !important; font-weight: 700; }
+        .nav-links .login-link:hover { background: rgba(0,212,255,0.1) !important; }
+        .session-timer { color: #556677; font-size: 11px; padding: 8px 10px; opacity: 0.7; }
+        .session-timer.warning { color: #ffaa00; opacity: 1; }
     </style>
 </head>
 <body>
@@ -86,7 +30,6 @@
                 <span class="logo-text">AgentGate</span>
             </div>
             <ul class="nav-links" id="navLinks">
-                <!-- Dynamic tabs will be rendered by JS -->
                 <li id="authNavItem">
                     <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
                 </li>
@@ -109,11 +52,11 @@
             <div class="stat-card success"><div class="value" id="modelAccuracy">90%</div><div class="label">Model Accuracy</div></div>
         </div>
 
-        <div class="log-input">
+        <div class="log-input" id="actionButtons">
             <input type="text" id="logInput" placeholder="Paste auth.log line here..." />
-            <button onclick="sendLog()">Process</button>
-            <button class="btn-bulk" onclick="sendBulkAttack()">SSH Brute</button>
-            <button class="btn-clear" onclick="clearAll()">Clear</button>
+            <button id="processBtn" onclick="sendLog()">Process</button>
+            <button id="bulkBtn" class="btn-bulk" onclick="sendBulkAttack()">SSH Brute</button>
+            <button id="clearBtn" class="btn-clear" onclick="clearAll()">Clear</button>
         </div>
 
         <div class="main-grid">
@@ -142,25 +85,13 @@
     <script src="/js/dashboard.js"></script>
     <script>
         // ── Role Badge & Dynamic Navbar ──────────────────────────────
-        let sessionTimeout = 300; // 5 minutes in seconds
+        let sessionTimeout = 300;
         let timerInterval = null;
-        let logoutTimeout = null;
 
         const ROLE_LABELS = {
             'super_admin': '👑 Super Admin',
             'analyst': '🛡️ Analyst',
             'read_only': '👁️ Read-Only'
-        };
-
-        // ── Permission → Tab Mapping ─────────────────────────────────
-        const TAB_PERMISSIONS = {
-            'view_incidents': { label: 'Dashboard', url: '/pages/dashboard.html' },
-            'view_incidents': { label: 'Incidents', url: '/pages/incidents.html' },
-            'view_incidents': { label: 'MITRE Map', url: '/pages/mitre.html' },
-            'view_incidents': { label: 'Threat Intel', url: '/pages/threat-intel.html' },
-            'view_incidents': { label: 'Feedback', url: '/pages/feedback.html' },
-            'change_settings': { label: 'Settings', url: '/pages/settings.html' },
-            'manage_users': { label: 'Users', url: '/pages/users.html' }
         };
 
         const ALL_TABS = [
@@ -174,15 +105,11 @@
             { label: 'Users', url: '/pages/users.html', permission: 'manage_users' }
         ];
 
-        // ── Build Dynamic Navbar ──────────────────────────────────────
         function buildNavbar(permissions) {
             const navLinks = document.getElementById('navLinks');
-            // Remove existing tabs (keep auth, badge, timer)
-            const itemsToKeep = ['authNavItem', 'roleBadgeContainer', 'sessionTimer'];
             const existingItems = navLinks.querySelectorAll('li:not([id])');
             existingItems.forEach(el => el.remove());
 
-            // Build tabs based on permissions
             let tabHtml = '';
             const currentPath = window.location.pathname;
 
@@ -193,12 +120,10 @@
                 }
             }
 
-            // Insert tabs before the auth item
             const authItem = document.getElementById('authNavItem');
             authItem.insertAdjacentHTML('beforebegin', tabHtml);
         }
 
-        // ── Update Auth State ────────────────────────────────────────
         async function updateAuthState() {
             try {
                 const response = await fetch('/api/check_auth');
@@ -212,27 +137,19 @@
                     const roleLabel = ROLE_LABELS[role] || role;
                     const roleClass = `role-${role}`;
 
-                    // Update auth link
                     authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
                     authLink.href = '#';
                     authLink.onclick = function(e) { e.preventDefault(); logout(); };
                     authLink.className = 'user-name';
 
-                    // Update role badge
                     roleBadge.textContent = roleLabel;
                     roleBadge.className = `role-badge ${roleClass}`;
                     badgeContainer.style.display = 'inline-block';
 
-                    // Build dynamic navbar
                     buildNavbar(data.permissions || {});
-
-                    // Start session timer
                     startSessionTimer();
+                    updateActionButtons();
 
-                    // Reset inactivity timer
-                    resetInactivityTimer();
-
-                    // Add event listeners for activity
                     document.addEventListener('click', resetInactivityTimer);
                     document.addEventListener('keydown', resetInactivityTimer);
                     document.addEventListener('mousemove', resetInactivityTimer);
@@ -250,9 +167,41 @@
             }
         }
 
-        // ── Session Timer ──────────────────────────────────────────────
+        // ── Hide action buttons for Read-Only ──────────────────────────────
+        async function updateActionButtons() {
+            try {
+                const response = await fetch('/api/me');
+                const data = await response.json();
+                const role = data.role || 'read_only';
+                const permissions = data.permissions || {};
+
+                const canValidate = permissions.validate_incidents || role === 'super_admin';
+                const canClear = permissions.clear_incidents || role === 'super_admin';
+
+                const processBtn = document.getElementById('processBtn');
+                const bulkBtn = document.getElementById('bulkBtn');
+                const clearBtn = document.getElementById('clearBtn');
+                const logInput = document.getElementById('logInput');
+
+                if (!canValidate) {
+                    if (processBtn) processBtn.style.display = 'none';
+                    if (bulkBtn) bulkBtn.style.display = 'none';
+                    if (logInput) {
+                        logInput.disabled = true;
+                        logInput.placeholder = '👁️ Read-Only — view only';
+                    }
+                }
+
+                if (!canClear) {
+                    if (clearBtn) clearBtn.style.display = 'none';
+                }
+            } catch (e) {
+                console.log('Could not update action buttons:', e);
+            }
+        }
+
         function startSessionTimer() {
-            sessionTimeout = 300; // 5 minutes
+            sessionTimeout = 300;
             const timerEl = document.getElementById('sessionTimer');
             timerEl.style.display = 'block';
             timerEl.classList.remove('warning');
@@ -263,23 +212,13 @@
                 const mins = Math.floor(sessionTimeout / 60);
                 const secs = sessionTimeout % 60;
                 timerEl.textContent = `⏱️ ${mins}:${secs.toString().padStart(2, '0')}`;
-
-                if (sessionTimeout < 30) {
-                    timerEl.classList.add('warning');
-                }
-
-                if (sessionTimeout <= 0) {
-                    clearInterval(timerInterval);
-                    logout();
-                }
+                if (sessionTimeout < 30) timerEl.classList.add('warning');
+                if (sessionTimeout <= 0) { clearInterval(timerInterval); logout(); }
             }, 1000);
         }
 
         function stopSessionTimer() {
-            if (timerInterval) {
-                clearInterval(timerInterval);
-                timerInterval = null;
-            }
+            if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
             const timerEl = document.getElementById('sessionTimer');
             timerEl.textContent = '⏱️ 5:00';
             timerEl.classList.remove('warning');
@@ -287,12 +226,11 @@
 
         function resetInactivityTimer() {
             if (sessionTimeout <= 0) return;
-            sessionTimeout = 300; // Reset to 5 minutes
+            sessionTimeout = 300;
             const timerEl = document.getElementById('sessionTimer');
             timerEl.classList.remove('warning');
         }
 
-        // ── Logout ──────────────────────────────────────────────────────
         async function logout() {
             try {
                 await fetch('/api/logout', { method: 'POST' });
@@ -306,14 +244,11 @@
             }
         }
 
-        // ── Check Auth on Load ────────────────────────────────────────
         async function checkAuth() {
             try {
                 const response = await fetch('/api/check_auth');
                 const data = await response.json();
-                if (!data.authenticated) {
-                    window.location.href = '/pages/login.html';
-                }
+                if (!data.authenticated) window.location.href = '/pages/login.html';
             } catch (e) {
                 window.location.href = '/pages/login.html';
             }

@@ -61,8 +61,8 @@
         <h1>🔄 Feedback Loop</h1>
         <p style="color:#8899aa;">Track validated incidents and model retraining progress</p>
 
-        <div style="margin-bottom:20px;">
-            <button class="btn btn-retrain" onclick="forceRetrain()">🔄 Force Retrain</button>
+        <div id="retrainButtonContainer">
+            <!-- Hidden for Read-Only, shown for Super Admin and Analyst -->
         </div>
 
         <div class="feedback-stats" id="feedbackStats">
@@ -144,6 +144,7 @@
 
                     buildNavbar(data.permissions || {});
                     startSessionTimer();
+                    updateRetrainButton();
 
                     document.addEventListener('click', resetInactivityTimer);
                     document.addEventListener('keydown', resetInactivityTimer);
@@ -159,6 +160,35 @@
                 }
             } catch (e) {
                 console.log('Auth check failed:', e);
+            }
+        }
+
+        // ── Hide Retrain Button for Read-Only ──────────────────────────────
+        async function updateRetrainButton() {
+            try {
+                const response = await fetch('/api/me');
+                const data = await response.json();
+                const role = data.role || 'read_only';
+                const permissions = data.permissions || {};
+
+                const canRetrain = permissions.force_retrain || role === 'super_admin';
+                const container = document.getElementById('retrainButtonContainer');
+
+                if (canRetrain) {
+                    container.innerHTML = `
+                        <div style="margin-bottom:20px;">
+                            <button class="btn btn-retrain" onclick="forceRetrain()">🔄 Force Retrain</button>
+                        </div>
+                    `;
+                } else {
+                    container.innerHTML = `
+                        <div style="margin-bottom:20px; color: #556677; font-size: 13px;">
+                            <span class="locked-action">🔒 Retraining is only available for Super Admin and Analyst roles.</span>
+                        </div>
+                    `;
+                }
+            } catch (e) {
+                console.log('Could not update retrain button:', e);
             }
         }
 
