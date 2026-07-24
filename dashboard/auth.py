@@ -196,28 +196,47 @@ def login_required(f):
     return decorated_function
 
 def permission_required(permission):
+    """Decorator to require a specific permission — checks database directly."""
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
             if not session.get('logged_in'):
                 return jsonify({'error': 'Authentication required'}), 401
+            
             username = session.get('username')
-            if not has_permission(username, permission):
-                return jsonify({'error': 'Permission denied'}), 403
+            if not username:
+                return jsonify({'error': 'Session expired'}), 401
+            
+            # Fetch role from database
+            role = get_user_role(username)
+            if not role:
+                return jsonify({'error': 'User role not found'}), 403
+            
+            if not PERMISSIONS.get(role, {}).get(permission, False):
+                return jsonify({'error': f'Permission {permission} denied for role {role}'}), 403
+            
             return f(*args, **kwargs)
         return decorated_function
     return decorator
 
 def role_required(allowed_roles):
+    """Decorator to require a specific role — checks database directly."""
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
             if not session.get('logged_in'):
                 return jsonify({'error': 'Authentication required'}), 401
+            
             username = session.get('username')
+            if not username:
+                return jsonify({'error': 'Session expired'}), 401
+            
+            # Fetch role directly from database, not from session
             role = get_user_role(username)
+            
             if role not in allowed_roles:
-                return jsonify({'error': 'Role not authorized'}), 403
+                return jsonify({'error': f'Role {role} not authorized. Required: {allowed_roles}'}), 403
+            
             return f(*args, **kwargs)
         return decorated_function
     return decorator

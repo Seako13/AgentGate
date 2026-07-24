@@ -106,7 +106,7 @@ def login():
     if success:
         session['logged_in'] = True
         session['username'] = username
-        session['role'] = role  # <-- This must be set
+        session['role'] = role  # Store for display, not for auth checks
         return jsonify({'success': True, 'message': 'Login successful', 'role': role})
     
     return jsonify({'error': 'Invalid credentials'}), 401
