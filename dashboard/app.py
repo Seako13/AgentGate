@@ -74,21 +74,6 @@ def stats():
     })
 
 
-@app.route('/api/retrain', methods=['POST'])
-def force_retrain():
-    """Force retraining to run manually."""
-    try:
-        result = feedback_loop.run_retraining()
-        stats = feedback_loop.get_stats()
-        return jsonify({
-            'success': result,
-            'feedback': stats,
-            'message': 'Retraining completed' if result else 'Retraining failed or not triggered'
-        })
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-
 @app.route('/api/process_log', methods=['POST'])
 def process_log():
     global counter
