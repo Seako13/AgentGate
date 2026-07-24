@@ -22,6 +22,7 @@
                 <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
                 <li><a href="/pages/feedback.html">Feedback</a></li>
                 <li><a href="/pages/settings.html">Settings</a></li>
+                <li><a href="/pages/login.html" class="login-link">🔑 Sign In</a></li>
             </ul>
         </div>
     </nav>
@@ -69,7 +70,6 @@
 
     <script src="/js/dashboard.js"></script>
     <script>
-        // ── Check authentication ──────────────────────────────────────────────
         async function checkAuth() {
             try {
                 const response = await fetch('/api/check_auth');
