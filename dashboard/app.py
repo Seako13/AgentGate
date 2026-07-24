@@ -106,11 +106,10 @@ def login():
     if success:
         session['logged_in'] = True
         session['username'] = username
-        session['role'] = role
+        session['role'] = role  # <-- This must be set
         return jsonify({'success': True, 'message': 'Login successful', 'role': role})
     
     return jsonify({'error': 'Invalid credentials'}), 401
-
 
 @app.route('/api/logout', methods=['POST'])
 def logout():

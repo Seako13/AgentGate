@@ -130,7 +130,7 @@ def authenticate_user(username, password):
     if _verify_password(password, users[username]['password']):
         users[username]['last_login'] = datetime.now().isoformat()
         _save_users(users)
-        return True, users[username]['role']
+        return True, users[username].get('role', 'read_only')  # <-- Must return role
     return False, None
 
 def get_user_role(username):
