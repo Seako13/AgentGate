@@ -1,11 +1,15 @@
 """
-AgentGate — Backend API Server (All fixes applied)
+AgentGate — Backend API Server (Security Hardened + Login)
 """
 
 import os
 import sys
+import logging
+import traceback
+from threading import Lock
+from functools import wraps
 from datetime import datetime
-from flask import Flask, send_from_directory, request, jsonify
+from flask import Flask, send_from_directory, request, jsonify, session, redirect, url_for
 from flask_cors import CORS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -16,7 +20,21 @@ SECRET_KEY = os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY environment variable is required but not set")
 app.config['SECRET_KEY'] = SECRET_KEY
-CORS(app)
+app.config['SESSION_COOKIE_SECURE'] = True
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+
+# ── CORS — Lock to dashboard origin ────────────────────────────────────
+CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
+
+# ── Auth ──────────────────────────────────────────────────────────────────
+from auth import authenticate_user, login_required, api_key_required, set_credentials, validate_password
+
+# ── Logger ──────────────────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
+
+# ── Thread Lock for Shared State ────────────────────────────────────────
+incident_lock = Lock()
 
 # ── Imports ────────────────────────────────────────────────────────────────
 from event_severity import parse_auth_log, parse_nginx_log, parse_network_traffic, parse_port_scan_log, classify_event
@@ -62,9 +80,71 @@ def serve_pages(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
 
 
+# ── Auth Routes ────────────────────────────────────────────────────────────
+
+@app.route('/login', methods=['GET'])
+def login_page():
+    """Serve the login page."""
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), 'login.html')
+
+
+@app.route('/api/login', methods=['POST'])
+def login():
+    """Authenticate user."""
+    data = request.get_json()
+    username = data.get('username')
+    password = data.get('password')
+    
+    if not username or not password:
+        return jsonify({'error': 'Username and password required'}), 400
+    
+    if authenticate_user(username, password):
+        session['logged_in'] = True
+        session['username'] = username
+        return jsonify({'success': True, 'message': 'Login successful'})
+    
+    return jsonify({'error': 'Invalid credentials'}), 401
+
+
+@app.route('/api/setup', methods=['POST'])
+def setup():
+    """Set up initial admin credentials."""
+    data = request.get_json()
+    username = data.get('username', 'admin')
+    password = data.get('password')
+    
+    if not password:
+        return jsonify({'error': 'Password required'}), 400
+    
+    valid, message = validate_password(password)
+    if not valid:
+        return jsonify({'error': message}), 400
+    
+    success, msg = set_credentials(username, password)
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
+
+
+@app.route('/api/logout', methods=['POST'])
+def logout():
+    """Log out the current user."""
+    session.clear()
+    return jsonify({'success': True})
+
+
+@app.route('/api/check_auth', methods=['GET'])
+def check_auth():
+    """Check if the user is authenticated."""
+    if session.get('logged_in'):
+        return jsonify({'authenticated': True, 'username': session.get('username')})
+    return jsonify({'authenticated': False}), 401
+
+
 # ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
+@login_required
 def stats():
     feedback_stats = feedback_loop.get_stats()
     return jsonify({
@@ -74,7 +154,25 @@ def stats():
     })
 
 
+@app.route('/api/retrain', methods=['POST'])
+@login_required
+@api_key_required
+def force_retrain():
+    try:
+        result = feedback_loop.run_retraining()
+        stats = feedback_loop.get_stats()
+        return jsonify({
+            'success': result,
+            'feedback': stats,
+            'message': 'Retraining completed' if result else 'Retraining failed or not triggered'
+        })
+    except Exception as e:
+        logger.error(f"Error in force_retrain: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
+
+
 @app.route('/api/process_log', methods=['POST'])
+@login_required
 def process_log():
     global counter
     
@@ -86,28 +184,21 @@ def process_log():
         if not log_line:
             return jsonify({'error': 'No log line'}), 400
 
-        # ── 1. Parse the log (try all formats) ──────────────────────────────
+        # ── 1. Parse the log ──────────────────────────────────────────────
         event = None
         
-        # Try auth.log format first
         event = parse_auth_log(log_line)
-        
-        # If that fails, try Nginx format
         if not event:
             event = parse_nginx_log(log_line)
-        
-        # If still nothing, try port scan heuristic
         if not event:
             event = parse_port_scan_log(log_line)
-        
-        # If still nothing, try network traffic format
         if not event:
             event = parse_network_traffic({"src_ip": "0.0.0.0", "dst_port": 0, "raw": log_line})
         
         if not event:
             return jsonify({'status': 'skipped', 'reason': 'Unrecognized log format'})
 
-        # ── 2. Classify (pass-through — reclassification handled by reclassify_window) ──
+        # ── 2. Classify ──────────────────────────────────────────────────────
         window_events = correlation_engine._windows.get(event.source_ip, [])
         upgraded_event = classify_event(event, window_events + [event])
         event = upgraded_event
@@ -138,7 +229,7 @@ def process_log():
         llm_reasoning = "No LLM reasoning available"
         llm_classification = "SUSPICIOUS"
         llm_risk_score = correlation_score
-        llm_response = None  # Local variable — safe for concurrent requests
+        llm_response = None
 
         if correlation_score >= 30:
             try:
@@ -154,6 +245,7 @@ def process_log():
                 llm_classification = llm_response.classification
                 llm_risk_score = llm_response.risk_score
             except Exception as e:
+                logger.error(f"LLM call failed: {str(e)}\n{traceback.format_exc()}")
                 llm_reasoning = f"LLM call failed: {str(e)}"
 
         # ── 8. Enforcement & Honeypot ──────────────────────────────────────
@@ -192,43 +284,44 @@ def process_log():
                     action_taken=action,
                     reasoning=llm_reasoning
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error(f"Mobile alert failed: {str(e)}")
 
         # ── 10. Build Result ─────────────────────────────────────────────────
-        counter += 1
-        result = {
-            'status': 'processed',
-            'incident_id': f'inc-{counter:05d}',
-            'event': {
-                'source_ip': event.source_ip,
-                'event_type': event.event_type,
-                'severity': event.severity_base
-            },
-            'correlation_score': correlation_score,
-            'band': band_result.band,
-            'action': action,
-            'enforcement': {
-                'success': enforcement_result.success,
-                'message': enforcement_result.message
-            },
-            'known_malicious': known_malicious,
-            'mitre_technique': mitre['technique'],
-            'mitre_tactic': mitre['tactic'],
-            'llm_reasoning': llm_reasoning,
-            'llm_classification': llm_classification,
-            'llm_risk_score': llm_risk_score,
-            'honeypot_reason': honeypot_reason,
-            'outcome': None,
-            'approved': False,
-            'denied': False,
-            'resolved': False,
-            'processed': False,
-            'notes': [],
-            'timestamp': datetime.now().isoformat()
-        }
+        with incident_lock:
+            counter += 1
+            result = {
+                'status': 'processed',
+                'incident_id': f'inc-{counter:05d}',
+                'event': {
+                    'source_ip': event.source_ip,
+                    'event_type': event.event_type,
+                    'severity': event.severity_base
+                },
+                'correlation_score': correlation_score,
+                'band': band_result.band,
+                'action': action,
+                'enforcement': {
+                    'success': enforcement_result.success,
+                    'message': enforcement_result.message
+                },
+                'known_malicious': known_malicious,
+                'mitre_technique': mitre['technique'],
+                'mitre_tactic': mitre['tactic'],
+                'llm_reasoning': llm_reasoning,
+                'llm_classification': llm_classification,
+                'llm_risk_score': llm_risk_score,
+                'honeypot_reason': honeypot_reason,
+                'outcome': None,
+                'approved': False,
+                'denied': False,
+                'resolved': False,
+                'processed': False,
+                'notes': [],
+                'timestamp': datetime.now().isoformat()
+            }
 
-        incident_history.append(result)
+            incident_history.append(result)
 
         # ── 11. Feedback Loop ──────────────────────────────────────────────────
         incident_obj = Incident(
@@ -258,20 +351,25 @@ def process_log():
         return jsonify(result)
 
     except Exception as e:
-        import traceback
-        return jsonify({'error': str(e), 'trace': traceback.format_exc()}), 500
+        logger.error(f"Error in process_log: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 @app.route('/api/clear', methods=['POST'])
+@login_required
+@api_key_required
 def clear():
     global incident_history, counter
-    incident_history.clear()
-    counter = 0
-    feedback_loop.incidents = []
+    with incident_lock:
+        incident_history.clear()
+        counter = 0
+        feedback_loop.incidents = []
     return jsonify({'success': True})
 
 
 @app.route('/api/validate', methods=['POST'])
+@login_required
+@api_key_required
 def validate_incident():
     try:
         data = request.get_json()
@@ -290,10 +388,13 @@ def validate_incident():
 
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        logger.error(f"Error in validate_incident: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 @app.route('/api/resolve', methods=['POST'])
+@login_required
+@api_key_required
 def resolve_incident():
     try:
         data = request.get_json()
@@ -308,10 +409,13 @@ def resolve_incident():
 
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        logger.error(f"Error in resolve_incident: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 @app.route('/api/note', methods=['POST'])
+@login_required
+@api_key_required
 def add_note():
     try:
         data = request.get_json()
@@ -330,10 +434,13 @@ def add_note():
 
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        logger.error(f"Error in add_note: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 @app.route('/api/approve', methods=['POST'])
+@login_required
+@api_key_required
 def approve_action():
     try:
         data = request.get_json()
@@ -348,10 +455,12 @@ def approve_action():
 
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        logger.error(f"Error in approve_action: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 @app.route('/api/pending_approvals', methods=['GET'])
+@login_required
 def get_pending_approvals():
     try:
         pending = []
@@ -369,10 +478,13 @@ def get_pending_approvals():
                 })
         return jsonify(pending)
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        logger.error(f"Error in get_pending_approvals: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 @app.route('/api/deny/<approval_id>', methods=['POST'])
+@login_required
+@api_key_required
 def deny_action(approval_id):
     try:
         for inc in incident_history:
@@ -385,7 +497,8 @@ def deny_action(approval_id):
 
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
 
 
 if __name__ == '__main__':
