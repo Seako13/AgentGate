@@ -66,22 +66,25 @@ counter = 0
 def root():
     return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
 
+
 @app.route('/pages/<path:path>')
 def serve_pages(path):
     if path in ['login.html', 'how-to.html']:
         return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'pages'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
 
 
 @app.route('/css/<path:path>')
 def serve_css(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
 
+
 @app.route('/js/<path:path>')
 def serve_js(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'js'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
+
 
 @app.route('/favicon.ico')
 def favicon():
@@ -108,10 +111,12 @@ def login():
     
     return jsonify({'error': 'Invalid credentials'}), 401
 
+
 @app.route('/api/logout', methods=['POST'])
 def logout():
     session.clear()
     return jsonify({'success': True})
+
 
 @app.route('/api/check_auth', methods=['GET'])
 def check_auth():
@@ -123,6 +128,7 @@ def check_auth():
             'permissions': PERMISSIONS.get(session.get('role'), {})
         })
     return jsonify({'authenticated': False}), 401
+
 
 @app.route('/api/me', methods=['GET'])
 @login_required
@@ -144,6 +150,7 @@ def get_current_user():
 def list_users_route():
     return jsonify({'users': list_users()})
 
+
 @app.route('/api/users', methods=['POST'])
 @login_required
 @permission_required('manage_users')
@@ -161,6 +168,7 @@ def create_user_route():
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
 
+
 @app.route('/api/users/<username>', methods=['DELETE'])
 @login_required
 @permission_required('manage_users')
@@ -169,6 +177,7 @@ def delete_user_route(username):
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
+
 
 @app.route('/api/users/<username>/role', methods=['PUT'])
 @login_required
@@ -196,6 +205,7 @@ def stats():
         'feedback': feedback_stats
     })
 
+
 @app.route('/api/retrain', methods=['POST'])
 @login_required
 @permission_required('force_retrain')
@@ -212,6 +222,7 @@ def force_retrain():
     except Exception as e:
         logger.error(f"Error in force_retrain: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
+
 
 @app.route('/api/process_log', methods=['POST'])
 @login_required
