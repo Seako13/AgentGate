@@ -61,8 +61,8 @@ counter = 0
 
 @app.route('/')
 def root():
-    """Redirect to login page."""
-    return redirect('/pages/login.html')
+    """Serve the public home page (no login required)."""
+    return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
