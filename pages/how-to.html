@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentGate — How to Use</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .manual-container {
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 0 20px;
+        }
+        .manual-container h1 {
+            color: #00d4ff;
+            font-size: 36px;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        .manual-container .subtitle {
+            text-align: center;
+            color: #8899aa;
+            font-size: 16px;
+            margin-bottom: 40px;
+        }
+        .manual-section {
+            background: rgba(18, 18, 18, 0.9);
+            border: 1px solid #1a1a1a;
+            border-radius: 12px;
+            padding: 25px 30px;
+            margin-bottom: 25px;
+            transition: border-color 0.3s;
+        }
+        .manual-section:hover {
+            border-color: rgba(0, 212, 255, 0.2);
+        }
+        .manual-section h2 {
+            color: #ffffff;
+            font-size: 20px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .manual-section h2 .step {
+            background: #00d4ff;
+            color: #0a0a0a;
+            font-size: 14px;
+            font-weight: 700;
+            padding: 2px 12px;
+            border-radius: 20px;
+        }
+        .manual-section p {
+            color: #8899aa;
+            line-height: 1.8;
+            font-size: 15px;
+        }
+        .manual-section ul {
+            list-style: none;
+            padding: 0;
+            margin-top: 10px;
+        }
+        .manual-section ul li {
+            color: #8899aa;
+            padding: 6px 0;
+            padding-left: 24px;
+            position: relative;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .manual-section ul li::before {
+            content: '▸';
+            position: absolute;
+            left: 0;
+            color: #00d4ff;
+        }
+        .manual-section .badge {
+            display: inline-block;
+            background: rgba(0, 212, 255, 0.1);
+            color: #00d4ff;
+            font-size: 11px;
+            padding: 2px 12px;
+            border-radius: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 8px;
+        }
+        .manual-section .tip {
+            background: rgba(255, 170, 0, 0.05);
+            border-left: 3px solid #ffaa00;
+            padding: 12px 16px;
+            margin-top: 12px;
+            border-radius: 4px;
+            color: #8899aa;
+            font-size: 14px;
+        }
+        .manual-section .tip strong {
+            color: #ffaa00;
+        }
+        .manual-footer-buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-top: 30px;
+            padding: 20px 0;
+        }
+        .manual-footer-buttons .btn {
+            font-size: 16px;
+            padding: 14px 40px;
+        }
+        .nav-links .user-name {
+            color: #00d4ff;
+            cursor: pointer;
+            padding: 8px 14px;
+            border-radius: 6px;
+            transition: all 0.2s;
+            font-weight: 600;
+        }
+        .nav-links .user-name:hover {
+            background: rgba(255, 68, 68, 0.1);
+            color: #ff4444;
+        }
+        .nav-links .user-name .logout-hint {
+            display: none;
+            color: #ff4444;
+        }
+        .nav-links .user-name:hover .logout-hint {
+            display: inline;
+        }
+        .nav-links .user-name:hover .user-label {
+            display: none;
+        }
+        .nav-links .login-link {
+            color: #00d4ff !important;
+            font-weight: 700;
+        }
+        .nav-links .login-link:hover {
+            background: rgba(0, 212, 255, 0.1) !important;
+        }
+        @media (max-width: 768px) {
+            .manual-container h1 { font-size: 28px; }
+            .manual-section { padding: 20px; }
+            .manual-footer-buttons .btn { font-size: 14px; padding: 12px 24px; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-logo">
+                <span class="logo-icon">🛡️</span>
+                <span class="logo-text">AgentGate</span>
+            </div>
+            <ul class="nav-links" id="navLinks">
+                <li><a href="/">Home</a></li>
+                <li><a href="/pages/how-to.html" class="active">How to Use</a></li>
+                <li><a href="/pages/dashboard.html">Dashboard</a></li>
+                <li><a href="/pages/incidents.html">Incidents</a></li>
+                <li><a href="/pages/mitre.html">MITRE Map</a></li>
+                <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
+                <li><a href="/pages/feedback.html">Feedback</a></li>
+                <li><a href="/pages/settings.html">Settings</a></li>
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="manual-container">
+        <h1>📖 How to Use AgentGate</h1>
+        <p class="subtitle">Your guide to navigating the Autonomous SOC Agent</p>
+
+        <!-- Section 1 -->
+        <div class="manual-section">
+            <h2><span class="step">1</span> Getting Started</h2>
+            <p>AgentGate is an AI-powered security tool that detects, correlates, and responds to threats automatically.</p>
+            <ul>
+                <li><strong>No installation required</strong> — access it from any browser</li>
+                <li><strong>Log in</strong> with your credentials to access the full dashboard</li>
+                <li><strong>First time?</strong> Use the "Set up credentials" link on the login page</li>
+            </ul>
+            <span class="badge">🔑 Login required for full access</span>
+        </div>
+
+        <!-- Section 2 -->
+        <div class="manual-section">
+            <h2><span class="step">2</span> Dashboard — Live Threat Monitoring</h2>
+            <p>The Dashboard is your command center. It shows real-time security events and system status.</p>
+            <ul>
+                <li><strong>Incident Feed:</strong> See all detected threats with risk scores</li>
+                <li><strong>MITRE Map:</strong> Visual mapping of attack techniques</li>
+                <li><strong>Risk Timeline:</strong> Track risk scores over time</li>
+                <li><strong>Stats:</strong> Total incidents, critical alerts, honeypot routes</li>
+            </ul>
+            <div class="tip">
+                <strong>💡 Tip:</strong> Click any incident in the feed to see detailed information, including LLM reasoning and enforcement actions.
+            </div>
+        </div>
+
+        <!-- Section 3 -->
+        <div class="manual-section">
+            <h2><span class="step">3</span> Incidents — Validate & Respond</h2>
+            <p>Every detected threat appears here. You can validate, resolve, and take action on incidents.</p>
+            <ul>
+                <li><strong>TP / FP / FN:</strong> Mark incidents as True Positive, False Positive, or False Negative</li>
+                <li><strong>Resolve:</strong> Mark an incident as resolved after investigation</li>
+                <li><strong>Approve:</strong> Approve enforcement actions (Critical incidents only)</li>
+                <li><strong>Notes:</strong> Add notes to incidents for future reference</li>
+            </ul>
+            <div class="tip">
+                <strong>📊 Why it matters:</strong> Validating incidents trains the AI to improve over time. The more you validate, the smarter AgentGate gets!
+            </div>
+        </div>
+
+        <!-- Section 4 -->
+        <div class="manual-section">
+            <h2><span class="step">4</span> MITRE ATT&CK Map</h2>
+            <p>All threats are mapped to the MITRE ATT&CK framework — the industry standard for threat classification.</p>
+            <ul>
+                <li><strong>T1110:</strong> Brute Force (Credential Access)</li>
+                <li><strong>T1046:</strong> Network Service Scanning (Discovery)</li>
+                <li><strong>T1190:</strong> Exploit Public-Facing Application (Initial Access)</li>
+            </ul>
+            <div class="tip">
+                <strong>🔍 Click any technique</strong> to see detailed descriptions, mitigations, and real-world examples.
+            </div>
+        </div>
+
+        <!-- Section 5 -->
+        <div class="manual-section">
+            <h2><span class="step">5</span> Threat Intelligence</h2>
+            <p>AgentGate cross-references detected IPs against global threat intelligence feeds like AbuseIPDB.</p>
+            <ul>
+                <li><strong>Known-malicious IPs:</strong> Flagged with a red warning</li>
+                <li><strong>24-hour caching:</strong> Fast lookups without repeated API calls</li>
+                <li><strong>Automatic floor:</strong> Known-malicious IPs always score at least 50 (Contain band)</li>
+            </ul>
+        </div>
+
+        <!-- Section 6 -->
+        <div class="manual-section">
+            <h2><span class="step">6</span> Feedback Loop — Continuous Learning</h2>
+            <p>AgentGate learns from every validated incident.</p>
+            <ul>
+                <li><strong>TP/FP/FN:</strong> Your validations feed the learning loop</li>
+                <li><strong>50 validations:</strong> Triggers automatic model retraining</li>
+                <li><strong>Accuracy:</strong> Improves by ~2% with each retrain</li>
+                <li><strong>Force Retrain:</strong> Manually trigger retraining at any time</li>
+            </ul>
+            <div class="tip">
+                <strong>🧠 The more you use it, the smarter it gets.</strong> This is what makes AgentGate autonomous!
+            </div>
+        </div>
+
+        <!-- Section 7 -->
+        <div class="manual-section">
+            <h2><span class="step">7</span> Settings</h2>
+            <p>Configure AgentGate to match your environment.</p>
+            <ul>
+                <li><strong>Risk Bands:</strong> Adjust scoring thresholds</li>
+                <li><strong>Detection Thresholds:</strong> Tune brute-force and port-scan detection</li>
+                <li><strong>Integration:</strong> Add your Groq API Key, Telegram bot, and other credentials</li>
+            </ul>
+        </div>
+
+        <!-- Footer Buttons -->
+        <div class="manual-footer-buttons" id="footerButtons">
+            <!-- Dynamically populated -->
+        </div>
+    </div>
+
+    <script>
+        // ── Navbar auth state ──────────────────────────────────────────
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+
+                if (data.authenticated) {
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#';
+                    authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.className = 'user-name';
+                } else {
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                }
+            } catch (e) {
+                const authLink = document.getElementById('authLink');
+                authLink.innerHTML = '🔑 Sign In';
+                authLink.href = '/pages/login.html';
+                authLink.className = 'login-link';
+            }
+        }
+
+        async function logout() {
+            try {
+                await fetch('/api/logout', { method: 'POST' });
+                window.location.href = '/';
+            } catch (e) {
+                window.location.href = '/';
+            }
+        }
+
+        // ── Footer buttons ──────────────────────────────────────────────
+        async function updateFooterButtons() {
+            const container = document.getElementById('footerButtons');
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+
+                if (data.authenticated) {
+                    container.innerHTML = `
+                        <a href="/pages/dashboard.html" class="btn btn-primary">📊 Overview</a>
+                        <a href="/" class="btn btn-secondary">🏠 Home</a>
+                    `;
+                } else {
+                    container.innerHTML = `
+                        <a href="/pages/login.html" class="btn btn-primary">🔑 Login</a>
+                        <a href="/" class="btn btn-secondary">🏠 Home</a>
+                    `;
+                }
+            } catch (e) {
+                container.innerHTML = `
+                    <a href="/pages/login.html" class="btn btn-primary">🔑 Login</a>
+                    <a href="/" class="btn btn-secondary">🏠 Home</a>
+                `;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            updateAuthState();
+            updateFooterButtons();
+            setInterval(updateAuthState, 30000);
+        });
+    </script>
+</body>
+</html>
