@@ -91,18 +91,17 @@
             margin-bottom: 15px;
             display: none;
         }
-        .login-container .setup-link {
+        .login-container .info {
+            color: #8899aa;
+            font-size: 12px;
             text-align: center;
             margin-top: 15px;
-            color: #8899aa;
-            font-size: 13px;
         }
-        .login-container .setup-link a {
+        .login-container .info a {
             color: #00d4ff;
             text-decoration: none;
-            cursor: pointer;
         }
-        .login-container .setup-link a:hover {
+        .login-container .info a:hover {
             text-decoration: underline;
         }
     </style>
@@ -116,15 +115,15 @@
         <div id="errorMsg" class="error"></div>
 
         <label for="username">Username</label>
-        <input type="text" id="username" placeholder="Enter username" value="admin">
+        <input type="text" id="username" placeholder="Enter username">
 
         <label for="password">Password</label>
         <input type="password" id="password" placeholder="Enter password">
 
         <button onclick="login()">Sign In</button>
 
-        <div class="setup-link">
-            <a onclick="showSetup()">🔑 First time? Set up credentials</a>
+        <div class="info">
+            Contact your system administrator for access.
         </div>
     </div>
 
@@ -170,29 +169,6 @@
                 errorMsg.textContent = 'Network error: ' + error.message;
                 errorMsg.style.display = 'block';
             }
-        }
-
-        function showSetup() {
-            const password = prompt(
-                'Enter a new admin password:\n\nRequirements:\n• At least 10 characters\n• At least 1 uppercase letter\n• At least 1 lowercase letter\n• At least 1 digit\n• At least 1 special character (!@#$%^&*(),.?":{}|<>)'
-            );
-            if (!password) return;
-            const username = prompt('Enter username (default: admin):') || 'admin';
-
-            fetch(`${API_URL}/api/setup`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, password })
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (data.success) {
-                    alert('✅ Credentials set!\n\nUsername: ' + username + '\nPassword: ' + password + '\n\nCheck Render shell: cat data/credentials_plaintext.txt');
-                } else {
-                    alert('❌ Error: ' + data.error);
-                }
-            })
-            .catch(err => alert('Network error: ' + err.message));
         }
 
         document.getElementById('password').addEventListener('keydown', function(e) {

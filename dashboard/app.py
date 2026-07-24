@@ -1,5 +1,5 @@
 """
-AgentGate — Backend API Server (Security Hardened + Login)
+AgentGate — Backend API Server (Security Hardened + RBAC)
 """
 
 import os
@@ -23,11 +23,14 @@ app.config['SESSION_COOKIE_SECURE'] = True
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
-# ── CORS ──────────────────────────────────────────────────────────────────
 CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
 
 # ── Auth ──────────────────────────────────────────────────────────────────
-from auth import authenticate_user, login_required, api_key_required, set_credentials, validate_password, credentials_exist
+from auth import (
+    authenticate_user, login_required, permission_required, role_required,
+    api_key_required, create_user, delete_user, update_user_role, list_users,
+    get_user_role, users_exist, validate_password, PERMISSIONS
+)
 
 # ── Logger ──────────────────────────────────────────────────────────────
 logger = logging.getLogger(__name__)
@@ -61,31 +64,24 @@ counter = 0
 
 @app.route('/')
 def root():
-    """Serve the public home page (no login required)."""
     return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
-
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
-    """Serve HTML pages — redirect to login if not authenticated."""
-    if path == 'login.html' or path == 'how-to.html':
+    if path in ['login.html', 'how-to.html']:
         return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
-    
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
-    
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'pages'), path)
 
 
 @app.route('/css/<path:path>')
 def serve_css(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
 
-
 @app.route('/js/<path:path>')
 def serve_js(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
-
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__))), 'js'), path)
 
 @app.route('/favicon.ico')
 def favicon():
@@ -103,50 +99,89 @@ def login():
     if not username or not password:
         return jsonify({'error': 'Username and password required'}), 400
     
-    if authenticate_user(username, password):
+    success, role = authenticate_user(username, password)
+    if success:
         session['logged_in'] = True
         session['username'] = username
-        return jsonify({'success': True, 'message': 'Login successful'})
+        session['role'] = role
+        return jsonify({'success': True, 'message': 'Login successful', 'role': role})
     
     return jsonify({'error': 'Invalid credentials'}), 401
-
-
-@app.route('/api/setup', methods=['POST'])
-def setup():
-    """Set up initial admin credentials."""
-    # If credentials already exist, require authentication
-    if credentials_exist():
-        if not session.get('logged_in'):
-            return jsonify({'error': 'Authentication required. Please login first.'}), 401
-    
-    data = request.get_json()
-    username = data.get('username', 'admin')
-    password = data.get('password')
-    
-    if not password:
-        return jsonify({'error': 'Password required'}), 400
-    
-    valid, message = validate_password(password)
-    if not valid:
-        return jsonify({'error': message}), 400
-    
-    success, msg = set_credentials(username, password)
-    if success:
-        return jsonify({'success': True, 'message': msg})
-    return jsonify({'error': msg}), 400
-
 
 @app.route('/api/logout', methods=['POST'])
 def logout():
     session.clear()
     return jsonify({'success': True})
 
-
 @app.route('/api/check_auth', methods=['GET'])
 def check_auth():
     if session.get('logged_in'):
-        return jsonify({'authenticated': True, 'username': session.get('username')})
+        return jsonify({
+            'authenticated': True,
+            'username': session.get('username'),
+            'role': session.get('role'),
+            'permissions': PERMISSIONS.get(session.get('role'), {})
+        })
     return jsonify({'authenticated': False}), 401
+
+@app.route('/api/me', methods=['GET'])
+@login_required
+def get_current_user():
+    username = session.get('username')
+    role = get_user_role(username)
+    return jsonify({
+        'username': username,
+        'role': role,
+        'permissions': PERMISSIONS.get(role, {})
+    })
+
+
+# ── User Management Routes ──────────────────────────────────────────────
+
+@app.route('/api/users', methods=['GET'])
+@login_required
+@permission_required('manage_users')
+def list_users_route():
+    return jsonify({'users': list_users()})
+
+@app.route('/api/users', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def create_user_route():
+    data = request.get_json()
+    username = data.get('username')
+    password = data.get('password')
+    role = data.get('role', 'analyst')
+    
+    if not username or not password:
+        return jsonify({'error': 'Username and password required'}), 400
+    
+    success, msg = create_user(username, password, role)
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
+
+@app.route('/api/users/<username>', methods=['DELETE'])
+@login_required
+@permission_required('manage_users')
+def delete_user_route(username):
+    success, msg = delete_user(username)
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
+
+@app.route('/api/users/<username>/role', methods=['PUT'])
+@login_required
+@permission_required('manage_users')
+def update_user_role_route(username):
+    data = request.get_json()
+    new_role = data.get('role')
+    if not new_role:
+        return jsonify({'error': 'Role required'}), 400
+    success, msg = update_user_role(username, new_role)
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
 
 
 # ── API Routes ────────────────────────────────────────────────────────────
@@ -161,9 +196,9 @@ def stats():
         'feedback': feedback_stats
     })
 
-
 @app.route('/api/retrain', methods=['POST'])
 @login_required
+@permission_required('force_retrain')
 @api_key_required
 def force_retrain():
     try:
@@ -178,12 +213,11 @@ def force_retrain():
         logger.error(f"Error in force_retrain: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
 
-
 @app.route('/api/process_log', methods=['POST'])
 @login_required
+@permission_required('validate_incidents')
 def process_log():
     global counter
-    
     try:
         data = request.get_json()
         if not data:
@@ -200,7 +234,6 @@ def process_log():
             event = parse_port_scan_log(log_line)
         if not event:
             event = parse_network_traffic({"src_ip": "0.0.0.0", "dst_port": 0, "raw": log_line})
-        
         if not event:
             return jsonify({'status': 'skipped', 'reason': 'Unrecognized log format'})
 
@@ -317,7 +350,6 @@ def process_log():
                 'notes': [],
                 'timestamp': datetime.now().isoformat()
             }
-
             incident_history.append(result)
 
         incident_obj = Incident(
@@ -351,6 +383,7 @@ def process_log():
 
 @app.route('/api/clear', methods=['POST'])
 @login_required
+@permission_required('clear_incidents')
 def clear():
     global incident_history, counter
     with incident_lock:
@@ -362,6 +395,7 @@ def clear():
 
 @app.route('/api/validate', methods=['POST'])
 @login_required
+@permission_required('validate_incidents')
 def validate_incident():
     try:
         data = request.get_json()
@@ -386,6 +420,7 @@ def validate_incident():
 
 @app.route('/api/resolve', methods=['POST'])
 @login_required
+@permission_required('resolve_incidents')
 def resolve_incident():
     try:
         data = request.get_json()
@@ -406,6 +441,7 @@ def resolve_incident():
 
 @app.route('/api/note', methods=['POST'])
 @login_required
+@permission_required('add_notes')
 def add_note():
     try:
         data = request.get_json()
@@ -430,6 +466,7 @@ def add_note():
 
 @app.route('/api/approve', methods=['POST'])
 @login_required
+@permission_required('approve_actions')
 def approve_action():
     try:
         data = request.get_json()
@@ -450,6 +487,7 @@ def approve_action():
 
 @app.route('/api/pending_approvals', methods=['GET'])
 @login_required
+@permission_required('view_incidents')
 def get_pending_approvals():
     try:
         pending = []
@@ -473,6 +511,7 @@ def get_pending_approvals():
 
 @app.route('/api/deny/<approval_id>', methods=['POST'])
 @login_required
+@permission_required('approve_actions')
 def deny_action(approval_id):
     try:
         for inc in incident_history:

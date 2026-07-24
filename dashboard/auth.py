@@ -1,7 +1,6 @@
 """
-AgentGate — Authentication Module
-File-based credential store with password policy enforcement.
-Uses bcrypt for secure password hashing.
+AgentGate — Authentication & Authorization Module
+RBAC with Super Admin, Analyst, and Read-Only roles.
 """
 
 import os
@@ -13,52 +12,83 @@ from functools import wraps
 from flask import request, jsonify, session
 
 # ── Credential Store ──────────────────────────────────────────────────────
-CREDENTIALS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'credentials.json')
+USERS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'users.json')
+ROLES = ['super_admin', 'analyst', 'read_only']
+
+# ── Default Permissions ──────────────────────────────────────────────────
+PERMISSIONS = {
+    'super_admin': {
+        'view_incidents': True,
+        'validate_incidents': True,
+        'resolve_incidents': True,
+        'approve_actions': True,
+        'add_notes': True,
+        'manage_users': True,
+        'force_retrain': True,
+        'clear_incidents': True,
+        'view_settings': True,
+        'change_settings': True,
+        'view_audit_log': True
+    },
+    'analyst': {
+        'view_incidents': True,
+        'validate_incidents': True,
+        'resolve_incidents': True,
+        'approve_actions': True,
+        'add_notes': True,
+        'manage_users': False,
+        'force_retrain': False,
+        'clear_incidents': False,
+        'view_settings': True,
+        'change_settings': False,
+        'view_audit_log': False
+    },
+    'read_only': {
+        'view_incidents': True,
+        'validate_incidents': False,
+        'resolve_incidents': False,
+        'approve_actions': False,
+        'add_notes': False,
+        'manage_users': False,
+        'force_retrain': False,
+        'clear_incidents': False,
+        'view_settings': True,
+        'change_settings': False,
+        'view_audit_log': False
+    }
+}
 
 def _ensure_data_dir():
-    """Ensure the data directory exists."""
-    data_dir = os.path.dirname(CREDENTIALS_FILE)
+    data_dir = os.path.dirname(USERS_FILE)
     if not os.path.exists(data_dir):
         os.makedirs(data_dir)
 
-def _load_credentials():
-    """Load credentials from file."""
+def _load_users():
     _ensure_data_dir()
-    if os.path.exists(CREDENTIALS_FILE):
+    if os.path.exists(USERS_FILE):
         try:
-            with open(CREDENTIALS_FILE, 'r') as f:
+            with open(USERS_FILE, 'r') as f:
                 return json.load(f)
         except (json.JSONDecodeError, IOError):
             return {}
     return {}
 
-def _save_credentials(credentials):
-    """Save credentials to file."""
+def _save_users(users):
     _ensure_data_dir()
-    with open(CREDENTIALS_FILE, 'w') as f:
-        json.dump(credentials, f, indent=2)
+    with open(USERS_FILE, 'w') as f:
+        json.dump(users, f, indent=2)
 
 def _hash_password(password):
-    """Hash a password using bcrypt."""
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
 
 def _verify_password(password, stored_hash):
-    """Verify a password against a stored bcrypt hash."""
     try:
         return bcrypt.checkpw(password.encode('utf-8'), stored_hash.encode('utf-8'))
     except Exception:
         return False
 
 def validate_password(password):
-    """
-    Validate password strength.
-    Must be at least 10 chars with:
-    - At least 1 lowercase letter
-    - At least 1 uppercase letter
-    - At least 1 digit
-    - At least 1 special character
-    """
     if len(password) < 10:
         return False, "Password must be at least 10 characters long"
     if not re.search(r'[a-z]', password):
@@ -71,33 +101,93 @@ def validate_password(password):
         return False, "Password must contain at least one special character"
     return True, "Password is valid"
 
-def set_credentials(username, password):
-    """Set or update credentials."""
-    valid, message = validate_password(password)
+def create_user(username, password, role='analyst'):
+    """Create a new user."""
+    if role not in ROLES:
+        return False, f"Invalid role. Must be one of: {', '.join(ROLES)}"
+    
+    users = _load_users()
+    if username in users:
+        return False, "Username already exists"
+    
+    valid, msg = validate_password(password)
     if not valid:
-        return False, message
+        return False, msg
     
-    credentials = _load_credentials()
-    credentials[username] = _hash_password(password)
-    _save_credentials(credentials)
-    
-    # ⚠️ No plaintext password file — never store passwords in plaintext
-    return True, "Credentials set successfully"
-
-def credentials_exist():
-    """Check if any credentials exist."""
-    creds = _load_credentials()
-    return len(creds) > 0
+    users[username] = {
+        'password': _hash_password(password),
+        'role': role,
+        'created_at': datetime.now().isoformat(),
+        'last_login': None
+    }
+    _save_users(users)
+    return True, f"User {username} created with role {role}"
 
 def authenticate_user(username, password):
-    """Authenticate a user."""
-    credentials = _load_credentials()
-    if username not in credentials:
+    users = _load_users()
+    if username not in users:
+        return False, None
+    if _verify_password(password, users[username]['password']):
+        users[username]['last_login'] = datetime.now().isoformat()
+        _save_users(users)
+        return True, users[username]['role']
+    return False, None
+
+def get_user_role(username):
+    users = _load_users()
+    if username in users:
+        return users[username].get('role', 'read_only')
+    return None
+
+def user_exists(username):
+    users = _load_users()
+    return username in users
+
+def users_exist():
+    users = _load_users()
+    return len(users) > 0
+
+def delete_user(username):
+    users = _load_users()
+    if username not in users:
+        return False, "User not found"
+    
+    super_admins = [u for u, data in users.items() if data.get('role') == 'super_admin']
+    if users[username].get('role') == 'super_admin' and len(super_admins) <= 1:
+        return False, "Cannot delete the last super_admin"
+    
+    del users[username]
+    _save_users(users)
+    return True, f"User {username} deleted"
+
+def update_user_role(username, new_role):
+    if new_role not in ROLES:
+        return False, f"Invalid role. Must be one of: {', '.join(ROLES)}"
+    
+    users = _load_users()
+    if username not in users:
+        return False, "User not found"
+    
+    if users[username].get('role') == 'super_admin' and new_role != 'super_admin':
+        super_admins = [u for u, data in users.items() if data.get('role') == 'super_admin']
+        if len(super_admins) <= 1:
+            return False, "Cannot demote the last super_admin"
+    
+    users[username]['role'] = new_role
+    _save_users(users)
+    return True, f"User {username} role updated to {new_role}"
+
+def list_users():
+    users = _load_users()
+    return [{'username': u, 'role': data.get('role'), 'created_at': data.get('created_at'), 'last_login': data.get('last_login')} for u, data in users.items()]
+
+def has_permission(username, permission):
+    role = get_user_role(username)
+    if not role:
         return False
-    return _verify_password(password, credentials[username])
+    return PERMISSIONS.get(role, {}).get(permission, False)
 
 def login_required(f):
-    """Decorator to require login for routes."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if not session.get('logged_in'):
@@ -105,8 +195,34 @@ def login_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+def permission_required(permission):
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if not session.get('logged_in'):
+                return jsonify({'error': 'Authentication required'}), 401
+            username = session.get('username')
+            if not has_permission(username, permission):
+                return jsonify({'error': 'Permission denied'}), 403
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+def role_required(allowed_roles):
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if not session.get('logged_in'):
+                return jsonify({'error': 'Authentication required'}), 401
+            username = session.get('username')
+            role = get_user_role(username)
+            if role not in allowed_roles:
+                return jsonify({'error': 'Role not authorized'}), 403
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
 def api_key_required(f):
-    """Decorator to require API key for external API access."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
         provided_key = request.headers.get('X-API-Key')
