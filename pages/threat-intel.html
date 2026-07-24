@@ -35,5 +35,19 @@
     </div>
 
     <script src="/js/threat-intel.js"></script>
+    <script>
+        async function checkAuth() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                if (!data.authenticated) {
+                    window.location.href = '/pages/login.html';
+                }
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
+        }
+        checkAuth();
+    </script>
 </body>
 </html>

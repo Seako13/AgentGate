@@ -4,22 +4,40 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AgentGate — Login</title>
-    <link rel="stylesheet" href="/css/style.css">
     <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a0e17;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-image:
+                radial-gradient(ellipse at 20% 50%, rgba(0, 212, 255, 0.03) 0%, transparent 60%),
+                radial-gradient(ellipse at 80% 50%, rgba(192, 192, 192, 0.02) 0%, transparent 60%);
+        }
         .login-container {
-            max-width: 400px;
-            margin: 80px auto;
+            max-width: 420px;
+            width: 90%;
             padding: 40px;
             background: #111927;
             border: 1px solid #1a2a3a;
             border-radius: 12px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+            box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+        }
+        .login-container .logo {
+            text-align: center;
+            font-size: 48px;
+            margin-bottom: 10px;
         }
         .login-container h1 {
             color: #00d4ff;
             text-align: center;
-            margin-bottom: 10px;
             font-size: 28px;
+            letter-spacing: 2px;
+            margin-bottom: 5px;
         }
         .login-container .subtitle {
             text-align: center;
@@ -82,6 +100,7 @@
         .login-container .setup-link a {
             color: #00d4ff;
             text-decoration: none;
+            cursor: pointer;
         }
         .login-container .setup-link a:hover {
             text-decoration: underline;
@@ -92,12 +111,12 @@
             margin-top: -15px;
             margin-bottom: 15px;
         }
-        .navbar { display: none; }
     </style>
 </head>
 <body>
     <div class="login-container">
-        <h1>🛡️ AgentGate</h1>
+        <div class="logo">🛡️</div>
+        <h1>AgentGate</h1>
         <p class="subtitle">Sign in to access the dashboard</p>
 
         <div id="errorMsg" class="error"></div>
@@ -111,17 +130,26 @@
         <button onclick="login()">Sign In</button>
 
         <div class="setup-link">
-            <a href="#" onclick="showSetup()">First time? Set up credentials</a>
+            <a onclick="showSetup()">🔑 First time? Set up credentials</a>
         </div>
     </div>
 
     <script>
         const API_URL = window.location.origin;
 
+        async function checkAuth() {
+            try {
+                const response = await fetch(`${API_URL}/api/check_auth`);
+                const data = await response.json();
+                if (data.authenticated) {
+                    window.location.href = '/pages/dashboard.html';
+                }
+            } catch (e) {}
+        }
+
         async function login() {
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
-
             const errorMsg = document.getElementById('errorMsg');
             errorMsg.style.display = 'none';
 
@@ -137,7 +165,6 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ username, password })
                 });
-
                 const data = await response.json();
                 if (data.success) {
                     window.location.href = '/pages/dashboard.html';
@@ -152,9 +179,10 @@
         }
 
         function showSetup() {
-            const password = prompt('Enter a new admin password (min 10 chars, with uppercase, lowercase, digit, special char):');
+            const password = prompt(
+                'Enter a new admin password:\n\nRequirements:\n• At least 10 characters\n• At least 1 uppercase letter\n• At least 1 lowercase letter\n• At least 1 digit\n• At least 1 special character (!@#$%^&*(),.?":{}|<>)'
+            );
             if (!password) return;
-
             const username = prompt('Enter username (default: admin):') || 'admin';
 
             fetch(`${API_URL}/api/setup`, {
@@ -165,7 +193,7 @@
             .then(res => res.json())
             .then(data => {
                 if (data.success) {
-                    alert('✅ Credentials set successfully!\n\nUsername: ' + username + '\nPassword: ' + password + '\n\nCheck data/credentials_plaintext.txt on the server if you forget.');
+                    alert('✅ Credentials set!\n\nUsername: ' + username + '\nPassword: ' + password + '\n\nCheck Render shell: cat data/credentials_plaintext.txt');
                 } else {
                     alert('❌ Error: ' + data.error);
                 }
@@ -173,13 +201,14 @@
             .catch(err => alert('Network error: ' + err.message));
         }
 
-        // Enter key support
         document.getElementById('password').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') login();
         });
         document.getElementById('username').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') login();
         });
+
+        checkAuth();
     </script>
 </body>
 </html>

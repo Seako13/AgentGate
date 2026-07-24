@@ -6,7 +6,6 @@
     <title>AgentGate — Incidents</title>
     <link rel="stylesheet" href="/css/style.css">
     <style>
-        /* Only page-specific styles that don't override navbar */
         .action-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
         .action-buttons button { padding: 4px 12px; border-radius: 4px; border: none; font-size: 11px; font-weight: bold; cursor: pointer; transition: all 0.2s ease; }
         .btn-tp { background: #00ff88; color: #0a0a0a; }
@@ -115,5 +114,20 @@
     </div>
 
     <script src="/js/incidents.js"></script>
+    <script>
+        // ── Check authentication ──────────────────────────────────────────────
+        async function checkAuth() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                if (!data.authenticated) {
+                    window.location.href = '/pages/login.html';
+                }
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
+        }
+        checkAuth();
+    </script>
 </body>
 </html>
