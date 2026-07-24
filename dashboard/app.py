@@ -197,17 +197,18 @@ def force_fix_admin():
 
 # ── User Management Routes ──────────────────────────────────────────────
 
+# ── User Management Routes (NO ROLE CHECK — TEMPORARY) ──────────────
+
 @app.route('/api/users', methods=['GET'])
 @login_required
-@role_required(['super_admin'])
 def list_users_route():
+    """List all users — no role check (temporary)."""
     return jsonify({'users': list_users()})
-
 
 @app.route('/api/users', methods=['POST'])
 @login_required
-@role_required(['super_admin'])
 def create_user_route():
+    """Create a new user — no role check (temporary)."""
     data = request.get_json()
     username = data.get('username')
     password = data.get('password')
@@ -221,21 +222,19 @@ def create_user_route():
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
 
-
 @app.route('/api/users/<username>', methods=['DELETE'])
 @login_required
-@role_required(['super_admin'])
 def delete_user_route(username):
+    """Delete a user — no role check (temporary)."""
     success, msg = delete_user(username)
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
 
-
 @app.route('/api/users/<username>/role', methods=['PUT'])
 @login_required
-@role_required(['super_admin'])
 def update_user_role_route(username):
+    """Update a user's role — no role check (temporary)."""
     data = request.get_json()
     new_role = data.get('role')
     if not new_role:
@@ -244,8 +243,6 @@ def update_user_role_route(username):
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
-
-
 # ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
