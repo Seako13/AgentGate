@@ -109,35 +109,9 @@
             font-size: 16px;
             padding: 14px 40px;
         }
-        .nav-links .user-name {
-            color: #00d4ff;
-            cursor: pointer;
-            padding: 8px 14px;
-            border-radius: 6px;
-            transition: all 0.2s;
-            font-weight: 600;
-        }
-        .nav-links .user-name:hover {
-            background: rgba(255, 68, 68, 0.1);
-            color: #ff4444;
-        }
-        .nav-links .user-name .logout-hint {
-            display: none;
-            color: #ff4444;
-        }
-        .nav-links .user-name:hover .logout-hint {
-            display: inline;
-        }
-        .nav-links .user-name:hover .user-label {
-            display: none;
-        }
-        .nav-links .login-link {
-            color: #00d4ff !important;
-            font-weight: 700;
-        }
-        .nav-links .login-link:hover {
-            background: rgba(0, 212, 255, 0.1) !important;
-        }
+        /* ── No navbar styles ── */
+        .navbar { display: none; }
+        body { padding-top: 0; }
         @media (max-width: 768px) {
             .manual-container h1 { font-size: 28px; }
             .manual-section { padding: 20px; }
@@ -146,28 +120,6 @@
     </style>
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-container">
-            <div class="nav-logo">
-                <span class="logo-icon">🛡️</span>
-                <span class="logo-text">AgentGate</span>
-            </div>
-            <ul class="nav-links" id="navLinks">
-                <li><a href="/">Home</a></li>
-                <li><a href="/pages/how-to.html" class="active">How to Use</a></li>
-                <li><a href="/pages/dashboard.html">Dashboard</a></li>
-                <li><a href="/pages/incidents.html">Incidents</a></li>
-                <li><a href="/pages/mitre.html">MITRE Map</a></li>
-                <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
-                <li><a href="/pages/feedback.html">Feedback</a></li>
-                <li><a href="/pages/settings.html">Settings</a></li>
-                <li id="authNavItem">
-                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
-                </li>
-            </ul>
-        </div>
-    </nav>
-
     <div class="manual-container">
         <h1>📖 How to Use AgentGate</h1>
         <p class="subtitle">Your guide to navigating the Autonomous SOC Agent</p>
@@ -272,41 +224,6 @@
     </div>
 
     <script>
-        // ── Navbar auth state ──────────────────────────────────────────
-        async function updateAuthState() {
-            try {
-                const response = await fetch('/api/check_auth');
-                const data = await response.json();
-                const authLink = document.getElementById('authLink');
-
-                if (data.authenticated) {
-                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
-                    authLink.href = '#';
-                    authLink.onclick = function(e) { e.preventDefault(); logout(); };
-                    authLink.className = 'user-name';
-                } else {
-                    authLink.innerHTML = '🔑 Sign In';
-                    authLink.href = '/pages/login.html';
-                    authLink.className = 'login-link';
-                    authLink.onclick = null;
-                }
-            } catch (e) {
-                const authLink = document.getElementById('authLink');
-                authLink.innerHTML = '🔑 Sign In';
-                authLink.href = '/pages/login.html';
-                authLink.className = 'login-link';
-            }
-        }
-
-        async function logout() {
-            try {
-                await fetch('/api/logout', { method: 'POST' });
-                window.location.href = '/';
-            } catch (e) {
-                window.location.href = '/';
-            }
-        }
-
         // ── Footer buttons ──────────────────────────────────────────────
         async function updateFooterButtons() {
             const container = document.getElementById('footerButtons');
@@ -334,9 +251,7 @@
         }
 
         document.addEventListener('DOMContentLoaded', function() {
-            updateAuthState();
             updateFooterButtons();
-            setInterval(updateAuthState, 30000);
         });
     </script>
 </body>
