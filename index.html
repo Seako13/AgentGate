@@ -6,48 +6,187 @@
     <title>AgentGate — Autonomous SOC</title>
     <link rel="stylesheet" href="/css/style.css">
     <style>
-        .login-banner {
-            background: linear-gradient(135deg, rgba(0, 212, 255, 0.08), rgba(0, 212, 255, 0.02));
-            border: 1px solid rgba(0, 212, 255, 0.2);
-            border-radius: 10px;
-            padding: 20px 30px;
-            margin: 20px auto;
-            max-width: 800px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 15px;
+        /* ── Hero Section ────────────────────────────────────────────── */
+        .hero-section {
+            text-align: center;
+            padding: 60px 20px 40px;
+            max-width: 900px;
+            margin: 0 auto;
         }
-        .login-banner p {
+        .hero-section h1 {
+            font-size: 48px;
+            font-weight: 900;
+            background: linear-gradient(135deg, #ffffff 40%, #00d4ff 80%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 2px;
+            margin-bottom: 20px;
+        }
+        .hero-section p {
+            font-size: 18px;
+            color: #8899aa;
+            line-height: 1.8;
+            max-width: 700px;
+            margin: 0 auto 30px;
+        }
+        .hero-section .subtitle {
+            font-size: 14px;
+            color: #556677;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            margin-bottom: 10px;
+        }
+
+        /* ── Features Grid ────────────────────────────────────────────── */
+        .features-section {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px 20px 60px;
+        }
+        .features-section h2 {
+            text-align: center;
+            font-size: 32px;
+            color: #ffffff;
+            margin-bottom: 10px;
+        }
+        .features-section .sub {
+            text-align: center;
+            color: #8899aa;
+            font-size: 16px;
+            margin-bottom: 40px;
+        }
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 25px;
+        }
+        .feature-card {
+            background: rgba(18, 18, 18, 0.9);
+            border: 1px solid #1a1a1a;
+            border-radius: 12px;
+            padding: 30px 25px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+        .feature-card:hover {
+            border-color: rgba(0, 212, 255, 0.3);
+            transform: translateY(-4px);
+            box-shadow: 0 20px 60px rgba(0, 212, 255, 0.06);
+        }
+        .feature-card .icon {
+            font-size: 36px;
+            margin-bottom: 12px;
+            display: block;
+        }
+        .feature-card h3 {
+            color: #ffffff;
+            font-size: 18px;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+        .feature-card .brief {
             color: #8899aa;
             font-size: 14px;
-            margin: 0;
+            line-height: 1.6;
         }
-        .login-banner .btn-login {
-            background: linear-gradient(135deg, #00d4ff, #0099cc);
-            color: #0a0a0a;
-            padding: 10px 30px;
-            border-radius: 6px;
-            text-decoration: none;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 1px;
+        .feature-card .expand-icon {
+            color: #556677;
+            font-size: 12px;
+            margin-top: 10px;
+            display: block;
+            transition: color 0.3s;
+        }
+        .feature-card:hover .expand-icon {
+            color: #00d4ff;
+        }
+        .feature-card .details {
+            display: none;
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 1px solid #1a1a1a;
+            color: #8899aa;
             font-size: 14px;
-            transition: all 0.3s;
-            border: none;
+            line-height: 1.8;
+        }
+        .feature-card .details ul {
+            list-style: none;
+            padding: 0;
+        }
+        .feature-card .details ul li {
+            padding: 4px 0;
+            padding-left: 20px;
+            position: relative;
+        }
+        .feature-card .details ul li::before {
+            content: '▸';
+            position: absolute;
+            left: 0;
+            color: #00d4ff;
+        }
+        .feature-card.expanded .details {
+            display: block;
+        }
+        .feature-card.expanded .expand-icon {
+            color: #00d4ff;
+        }
+        .feature-card .tag {
+            display: inline-block;
+            background: rgba(0, 212, 255, 0.1);
+            color: #00d4ff;
+            font-size: 10px;
+            padding: 2px 10px;
+            border-radius: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 8px;
+        }
+
+        /* ── Footer ────────────────────────────────────────────────────── */
+        .footer {
+            text-align: center;
+            padding: 30px 20px;
+            color: #556677;
+            border-top: 1px solid #1a1a1a;
+            font-size: 13px;
+        }
+        .footer span {
+            color: #00d4ff;
+        }
+
+        @media (max-width: 768px) {
+            .hero-section h1 { font-size: 32px; }
+            .hero-section p { font-size: 16px; }
+            .features-grid { grid-template-columns: 1fr; }
+        }
+
+        /* ── Navbar login state ────────────────────────────────────────── */
+        .nav-links .user-name {
+            color: #00d4ff;
             cursor: pointer;
+            padding: 8px 14px;
+            border-radius: 6px;
+            transition: all 0.2s;
+            font-weight: 600;
         }
-        .login-banner .btn-login:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 0 30px rgba(0, 212, 255, 0.3);
+        .nav-links .user-name:hover {
+            background: rgba(255, 68, 68, 0.1);
+            color: #ff4444;
         }
-        @media (max-width: 600px) {
-            .login-banner {
-                flex-direction: column;
-                text-align: center;
-                padding: 15px 20px;
-            }
+        .nav-links .user-name:hover::after {
+            content: ' Logout';
+            color: #ff4444;
+        }
+        .nav-links .user-name .logout-hint {
+            display: none;
+            color: #ff4444;
+        }
+        .nav-links .user-name:hover .logout-hint {
+            display: inline;
+        }
+        .nav-links .user-name:hover .user-label {
+            display: none;
         }
     </style>
 </head>
@@ -58,7 +197,7 @@
                 <span class="logo-icon">🛡️</span>
                 <span class="logo-text">AgentGate</span>
             </div>
-            <ul class="nav-links">
+            <ul class="nav-links" id="navLinks">
                 <li><a href="/" class="active">Home</a></li>
                 <li><a href="/pages/dashboard.html">Dashboard</a></li>
                 <li><a href="/pages/incidents.html">Incidents</a></li>
@@ -66,67 +205,209 @@
                 <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
                 <li><a href="/pages/feedback.html">Feedback</a></li>
                 <li><a href="/pages/settings.html">Settings</a></li>
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
             </ul>
         </div>
     </nav>
 
-    <!-- Login Banner for First-Time Users -->
-    <div class="login-banner">
-        <p>🔐 <strong>Access the dashboard</strong> — Sign in to monitor threats, validate incidents, and manage your SOC operations.</p>
-        <a href="/pages/login.html" class="btn-login">Sign In</a>
-    </div>
-
-    <header class="hero">
-        <div class="hero-container">
-            <h1>Autonomous SOC Agent</h1>
-            <p>AI-powered threat detection, correlation, and enforcement</p>
-            <div class="hero-buttons">
-                <a href="/pages/login.html" class="btn btn-primary">Launch Dashboard</a>
-                <a href="#features" class="btn btn-secondary">Learn More</a>
-            </div>
-        </div>
-    </header>
-
-    <section class="features" id="features">
-        <h2>Key <span>Features</span></h2>
-        <div class="features-grid">
-            <div class="feature-card">
-                <div class="feature-icon">🧠</div>
-                <h3>AI Reasoning</h3>
-                <p>LLM-powered threat analysis with Groq Llama 3.3</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">🔗</div>
-                <h3>Multi-Vector Correlation</h3>
-                <p>Detects coordinated attacks across log sources</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">🛡️</div>
-                <h3>Zero-Trust Enforcement</h3>
-                <p>Dynamic IP blocking, JWT revocation, and micro-segmentation</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">🎯</div>
-                <h3>MITRE ATT&CK Mapping</h3>
-                <p>Classifies threats using industry-standard TTPs</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">🕵️</div>
-                <h3>Threat Intelligence</h3>
-                <p>Cross-references IPs against global threat feeds</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">🔄</div>
-                <h3>Self-Learning Feedback Loop</h3>
-                <p>Retrains on validated incidents to improve over time</p>
-            </div>
+    <!-- ── Hero Section ────────────────────────────────────────────── -->
+    <section class="hero-section">
+        <div class="subtitle">⚡ Next-Generation Security Operations</div>
+        <h1>Autonomous SOC Agent</h1>
+        <p>
+            AgentGate is an AI-powered autonomous Security Operations Center (SOC) agent that
+            <strong style="color:#e0e0e0;">detects</strong> threats,
+            <strong style="color:#e0e0e0;">correlates</strong> attacks across multiple vectors,
+            and <strong style="color:#e0e0e0;">enforces</strong> Zero-Trust policies in real-time —
+            all without human intervention.
+        </p>
+        <div style="display:flex;gap:15px;justify-content:center;flex-wrap:wrap;">
+            <a href="/pages/login.html" class="btn btn-primary" style="font-size:16px;padding:14px 40px;">Get Started →</a>
         </div>
     </section>
 
-    <footer>
-        <p>AgentGate v2.0 — Built with <span>❤️</span> for Cybersecurity</p>
-    </footer>
+    <!-- ── Features Section ──────────────────────────────────────────── -->
+    <section class="features-section">
+        <h2>Why AgentGate?</h2>
+        <p class="sub">Click any feature to learn more</p>
 
-    <script src="/js/main.js"></script>
+        <div class="features-grid">
+
+            <!-- Feature 1: AI Reasoning -->
+            <div class="feature-card" onclick="toggleDetails(this)">
+                <span class="icon">🧠</span>
+                <h3>AI Reasoning</h3>
+                <p class="brief">LLM-powered threat analysis with Groq Llama 3.3 70B</p>
+                <span class="expand-icon">▼ Click to expand</span>
+                <div class="details">
+                    <p>AgentGate uses state-of-the-art large language models to analyze security events in real-time. The AI provides:</p>
+                    <ul>
+                        <li>Plain-language reasoning for every threat</li>
+                        <li>MITRE ATT&CK technique mapping</li>
+                        <li>Risk scoring and classification</li>
+                        <li>Advisory recommendations for enforcement</li>
+                    </ul>
+                    <span class="tag">Groq Llama 3.3 70B</span>
+                </div>
+            </div>
+
+            <!-- Feature 2: Multi-Vector Correlation -->
+            <div class="feature-card" onclick="toggleDetails(this)">
+                <span class="icon">🔗</span>
+                <h3>Multi-Vector Correlation</h3>
+                <p class="brief">Detects coordinated attacks across SSH, Nginx, and network logs</p>
+                <span class="expand-icon">▼ Click to expand</span>
+                <div class="details">
+                    <p>Single events are noise. Coordinated attacks are threats. AgentGate correlates events across:</p>
+                    <ul>
+                        <li>SSH authentication logs (auth.log)</li>
+                        <li>Nginx web server access logs</li>
+                        <li>Network traffic and port scans</li>
+                        <li>5-minute rolling windows for accurate detection</li>
+                    </ul>
+                    <span class="tag">Real-time correlation</span>
+                </div>
+            </div>
+
+            <!-- Feature 3: Zero-Trust Enforcement -->
+            <div class="feature-card" onclick="toggleDetails(this)">
+                <span class="icon">🛡️</span>
+                <h3>Zero-Trust Enforcement</h3>
+                <p class="brief">Dynamic IP blocking, JWT revocation, and micro-segmentation</p>
+                <span class="expand-icon">▼ Click to expand</span>
+                <div class="details">
+                    <p>AgentGate enforces security at the network layer with graduated responses:</p>
+                    <ul>
+                        <li><strong>Informational</strong> — Log only</li>
+                        <li><strong>Watch</strong> — Log + dashboard alert</li>
+                        <li><strong>Contain</strong> — IP block or JWT revocation</li>
+                        <li><strong>Critical</strong> — Honeypot routing or micro-segmentation</li>
+                    </ul>
+                    <span class="tag">Network-layer enforcement</span>
+                </div>
+            </div>
+
+            <!-- Feature 4: MITRE ATT&CK Mapping -->
+            <div class="feature-card" onclick="toggleDetails(this)">
+                <span class="icon">🎯</span>
+                <h3>MITRE ATT&CK Mapping</h3>
+                <p class="brief">Classifies threats using industry-standard TTPs</p>
+                <span class="expand-icon">▼ Click to expand</span>
+                <div class="details">
+                    <p>Every detected threat is mapped to the MITRE ATT&CK framework:</p>
+                    <ul>
+                        <li><strong>T1110</strong> — Brute Force (Credential Access)</li>
+                        <li><strong>T1046</strong> — Network Service Scanning (Discovery)</li>
+                        <li><strong>T1190</strong> — Exploit Public-Facing Application (Initial Access)</li>
+                    </ul>
+                    <span class="tag">Industry standard</span>
+                </div>
+            </div>
+
+            <!-- Feature 5: Threat Intelligence -->
+            <div class="feature-card" onclick="toggleDetails(this)">
+                <span class="icon">🕵️</span>
+                <h3>Threat Intelligence</h3>
+                <p class="brief">Cross-references IPs against global threat feeds</p>
+                <span class="expand-icon">▼ Click to expand</span>
+                <div class="details">
+                    <p>AgentGate doesn't just trust local behavior — it checks against:</p>
+                    <ul>
+                        <li>AbuseIPDB (known malicious IPs)</li>
+                        <li>24-hour caching for performance</li>
+                        <li>Automatic known-malicious floor (score ≥ 50)</li>
+                    </ul>
+                    <span class="tag">AbuseIPDB integration</span>
+                </div>
+            </div>
+
+            <!-- Feature 6: Self-Learning Feedback Loop -->
+            <div class="feature-card" onclick="toggleDetails(this)">
+                <span class="icon">🔄</span>
+                <h3>Self-Learning Feedback Loop</h3>
+                <p class="brief">Retrains on validated incidents to improve over time</p>
+                <span class="expand-icon">▼ Click to expand</span>
+                <div class="details">
+                    <p>AgentGate gets smarter with every incident:</p>
+                    <ul>
+                        <li>Validate incidents as TP/FP/FN</li>
+                        <li>50 validated incidents trigger retraining</li>
+                        <li>Model accuracy improves by 2% per retrain</li>
+                        <li>Divergence detection (LLM vs correlation)</li>
+                    </ul>
+                    <span class="tag">Continuous improvement</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <div class="footer">
+        <p>AgentGate v2.0 — Built with <span>❤️</span> for Cybersecurity — University of Botswana, 2026</p>
+    </div>
+
+    <script>
+        // ── Toggle feature details ──────────────────────────────────────
+        function toggleDetails(card) {
+            card.classList.toggle('expanded');
+            const icon = card.querySelector('.expand-icon');
+            if (card.classList.contains('expanded')) {
+                icon.textContent = '▲ Click to collapse';
+            } else {
+                icon.textContent = '▼ Click to expand';
+            }
+        }
+
+        // ── Check auth state for navbar ──────────────────────────────────
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+                const authItem = document.getElementById('authNavItem');
+
+                if (data.authenticated) {
+                    // Logged in — show username with logout on hover
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#';
+                    authLink.onclick = function(e) {
+                        e.preventDefault();
+                        logout();
+                    };
+                    authLink.className = 'user-name';
+                } else {
+                    // Not logged in — show Sign In
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                }
+            } catch (e) {
+                // Default to Sign In on error
+                const authLink = document.getElementById('authLink');
+                authLink.innerHTML = '🔑 Sign In';
+                authLink.href = '/pages/login.html';
+                authLink.className = 'login-link';
+            }
+        }
+
+        // ── Logout ─────────────────────────────────────────────────────────
+        async function logout() {
+            try {
+                await fetch('/api/logout', { method: 'POST' });
+                window.location.href = '/';
+            } catch (e) {
+                window.location.href = '/';
+            }
+        }
+
+        // ── Auto-refresh auth state every 30 seconds ─────────────────────
+        document.addEventListener('DOMContentLoaded', function() {
+            updateAuthState();
+            setInterval(updateAuthState, 30000);
+        });
+    </script>
 </body>
 </html>
