@@ -6,6 +6,37 @@
     <title>AgentGate — Dashboard</title>
     <link rel="stylesheet" href="/css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .nav-links .user-name {
+            color: #00d4ff;
+            cursor: pointer;
+            padding: 8px 14px;
+            border-radius: 6px;
+            transition: all 0.2s;
+            font-weight: 600;
+        }
+        .nav-links .user-name:hover {
+            background: rgba(255, 68, 68, 0.1);
+            color: #ff4444;
+        }
+        .nav-links .user-name .logout-hint {
+            display: none;
+            color: #ff4444;
+        }
+        .nav-links .user-name:hover .logout-hint {
+            display: inline;
+        }
+        .nav-links .user-name:hover .user-label {
+            display: none;
+        }
+        .nav-links .login-link {
+            color: #00d4ff !important;
+            font-weight: 700;
+        }
+        .nav-links .login-link:hover {
+            background: rgba(0, 212, 255, 0.1) !important;
+        }
+    </style>
 </head>
 <body>
     <nav class="navbar">
@@ -14,7 +45,7 @@
                 <span class="logo-icon">🛡️</span>
                 <span class="logo-text">AgentGate</span>
             </div>
-            <ul class="nav-links">
+            <ul class="nav-links" id="navLinks">
                 <li><a href="/">Home</a></li>
                 <li><a href="/pages/dashboard.html" class="active">Dashboard</a></li>
                 <li><a href="/pages/incidents.html">Incidents</a></li>
@@ -22,14 +53,15 @@
                 <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
                 <li><a href="/pages/feedback.html">Feedback</a></li>
                 <li><a href="/pages/settings.html">Settings</a></li>
-                <li><a href="/pages/login.html" class="login-link">🔑 Sign In</a></li>
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
             </ul>
         </div>
     </nav>
 
     <div class="container">
         <h1>📊 Live Dashboard</h1>
-
         <div class="stats-grid" id="statsGrid">
             <div class="stat-card"><div class="value" id="totalIncidents">0</div><div class="label">Total Incidents</div></div>
             <div class="stat-card critical"><div class="value" id="criticalAlerts">0</div><div class="label">Critical Alerts</div></div>
@@ -37,51 +69,57 @@
             <div class="stat-card purple"><div class="value" id="honeypotCount">0</div><div class="label">Honeypot Routes</div></div>
             <div class="stat-card success"><div class="value" id="modelAccuracy">90%</div><div class="label">Model Accuracy</div></div>
         </div>
-
         <div class="log-input">
             <input type="text" id="logInput" placeholder="Paste auth.log line here..." />
             <button onclick="sendLog()">Process</button>
             <button class="btn-bulk" onclick="sendBulkAttack()">SSH Brute</button>
             <button class="btn-clear" onclick="clearAll()">Clear</button>
         </div>
-
         <div class="main-grid">
-            <div class="panel">
-                <h2>📋 Incident Feed</h2>
-                <div id="incidentList"><div class="empty">Waiting for incidents...</div></div>
-            </div>
+            <div class="panel"><h2>📋 Incident Feed</h2><div id="incidentList"><div class="empty">Waiting for incidents...</div></div></div>
             <div>
-                <div class="panel">
-                    <h2>🧠 MITRE ATT&CK Map</h2>
-                    <div id="mitreList"><div class="empty">No threats mapped yet</div></div>
-                </div>
-                <div class="panel" style="margin-top:20px;">
-                    <h2>📈 Risk Timeline</h2>
-                    <div class="chart-container"><canvas id="riskChart"></canvas></div>
-                </div>
+                <div class="panel"><h2>🧠 MITRE ATT&CK Map</h2><div id="mitreList"><div class="empty">No threats mapped yet</div></div></div>
+                <div class="panel" style="margin-top:20px;"><h2>📈 Risk Timeline</h2><div class="chart-container"><canvas id="riskChart"></canvas></div></div>
             </div>
         </div>
-
-        <div class="detail-panel" id="detailPanel">
-            <h3>🔍 Incident Details</h3>
-            <div id="detailContent"></div>
-        </div>
+        <div class="detail-panel" id="detailPanel"><h3>🔍 Incident Details</h3><div id="detailContent"></div></div>
     </div>
 
     <script src="/js/dashboard.js"></script>
     <script>
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+                if (data.authenticated) {
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#'; authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.className = 'user-name';
+                } else {
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                }
+            } catch (e) {
+                const authLink = document.getElementById('authLink');
+                authLink.innerHTML = '🔑 Sign In';
+                authLink.href = '/pages/login.html';
+                authLink.className = 'login-link';
+            }
+        }
+        async function logout() {
+            try { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/'; } catch (e) { window.location.href = '/'; }
+        }
         async function checkAuth() {
             try {
                 const response = await fetch('/api/check_auth');
                 const data = await response.json();
-                if (!data.authenticated) {
-                    window.location.href = '/pages/login.html';
-                }
-            } catch (e) {
-                window.location.href = '/pages/login.html';
-            }
+                if (!data.authenticated) window.location.href = '/pages/login.html';
+            } catch (e) { window.location.href = '/pages/login.html'; }
         }
-        checkAuth();
+        document.addEventListener('DOMContentLoaded', function() { checkAuth(); updateAuthState(); setInterval(updateAuthState, 30000); });
     </script>
 </body>
 </html>

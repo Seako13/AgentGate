@@ -38,6 +38,13 @@
         .container h1 { color: #00d4ff; font-size: 28px; margin-bottom: 5px; }
         .pending-header { background: #0a1a2a; color: #ffaa00; padding: 8px 12px; font-weight: bold; }
         .processed-header { background: #0a1a2a; color: #00ff88; padding: 8px 12px; font-weight: bold; }
+        .nav-links .user-name { color: #00d4ff; cursor: pointer; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; font-weight: 600; }
+        .nav-links .user-name:hover { background: rgba(255, 68, 68, 0.1); color: #ff4444; }
+        .nav-links .user-name .logout-hint { display: none; color: #ff4444; }
+        .nav-links .user-name:hover .logout-hint { display: inline; }
+        .nav-links .user-name:hover .user-label { display: none; }
+        .nav-links .login-link { color: #00d4ff !important; font-weight: 700; }
+        .nav-links .login-link:hover { background: rgba(0, 212, 255, 0.1) !important; }
 
         @media (max-width: 768px) {
             .table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -10px; padding: 0 10px; }
@@ -50,7 +57,6 @@
             .panel { padding: 12px; }
             .pending-header, .processed-header { font-size: 11px; }
         }
-
         @media (max-width: 480px) {
             table { font-size: 10px; min-width: 600px; }
             th, td { padding: 4px 6px; }
@@ -68,7 +74,7 @@
                 <span class="logo-icon">🛡️</span>
                 <span class="logo-text">AgentGate</span>
             </div>
-            <ul class="nav-links">
+            <ul class="nav-links" id="navLinks">
                 <li><a href="/">Home</a></li>
                 <li><a href="/pages/dashboard.html">Dashboard</a></li>
                 <li><a href="/pages/incidents.html" class="active">Incidents</a></li>
@@ -76,7 +82,9 @@
                 <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
                 <li><a href="/pages/feedback.html">Feedback</a></li>
                 <li><a href="/pages/settings.html">Settings</a></li>
-                <li><a href="/pages/login.html" class="login-link">🔑 Sign In</a></li>
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
             </ul>
         </div>
     </nav>
@@ -116,18 +124,39 @@
 
     <script src="/js/incidents.js"></script>
     <script>
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+                if (data.authenticated) {
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#'; authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.className = 'user-name';
+                } else {
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                }
+            } catch (e) {
+                const authLink = document.getElementById('authLink');
+                authLink.innerHTML = '🔑 Sign In';
+                authLink.href = '/pages/login.html';
+                authLink.className = 'login-link';
+            }
+        }
+        async function logout() {
+            try { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/'; } catch (e) { window.location.href = '/'; }
+        }
         async function checkAuth() {
             try {
                 const response = await fetch('/api/check_auth');
                 const data = await response.json();
-                if (!data.authenticated) {
-                    window.location.href = '/pages/login.html';
-                }
-            } catch (e) {
-                window.location.href = '/pages/login.html';
-            }
+                if (!data.authenticated) window.location.href = '/pages/login.html';
+            } catch (e) { window.location.href = '/pages/login.html'; }
         }
-        checkAuth();
+        document.addEventListener('DOMContentLoaded', function() { checkAuth(); updateAuthState(); setInterval(updateAuthState, 30000); });
     </script>
 </body>
 </html>

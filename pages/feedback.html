@@ -6,6 +6,13 @@
     <title>AgentGate — Feedback Loop</title>
     <link rel="stylesheet" href="/css/style.css">
     <style>
+        .nav-links .user-name { color: #00d4ff; cursor: pointer; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; font-weight: 600; }
+        .nav-links .user-name:hover { background: rgba(255, 68, 68, 0.1); color: #ff4444; }
+        .nav-links .user-name .logout-hint { display: none; color: #ff4444; }
+        .nav-links .user-name:hover .logout-hint { display: inline; }
+        .nav-links .user-name:hover .user-label { display: none; }
+        .nav-links .login-link { color: #00d4ff !important; font-weight: 700; }
+        .nav-links .login-link:hover { background: rgba(0, 212, 255, 0.1) !important; }
         .feedback-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 15px; margin-bottom: 20px; }
         .stat-card { background: #111927; border: 1px solid #1a2a3a; border-radius: 10px; padding: 15px; text-align: center; }
         .stat-card .value { font-size: 28px; font-weight: bold; color: #00d4ff; }
@@ -32,7 +39,7 @@
                 <span class="logo-icon">🛡️</span>
                 <span class="logo-text">AgentGate</span>
             </div>
-            <ul class="nav-links">
+            <ul class="nav-links" id="navLinks">
                 <li><a href="/">Home</a></li>
                 <li><a href="/pages/dashboard.html">Dashboard</a></li>
                 <li><a href="/pages/incidents.html">Incidents</a></li>
@@ -40,7 +47,9 @@
                 <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
                 <li><a href="/pages/feedback.html" class="active">Feedback</a></li>
                 <li><a href="/pages/settings.html">Settings</a></li>
-                <li><a href="/pages/login.html" class="login-link">🔑 Sign In</a></li>
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
             </ul>
         </div>
     </nav>
@@ -48,18 +57,15 @@
     <div class="container">
         <h1>🔄 Feedback Loop</h1>
         <p style="color:#8899aa;">Track validated incidents and model retraining progress</p>
-
         <div style="margin-bottom:20px;">
             <button class="btn btn-retrain" onclick="forceRetrain()">🔄 Force Retrain</button>
         </div>
-
         <div class="feedback-stats" id="feedbackStats">
             <div class="stat-card"><div class="value" id="tpCount">0</div><div class="label">✅ Correct Catch</div></div>
             <div class="stat-card"><div class="value" id="fpCount">0</div><div class="label">❌ False Alarm</div></div>
             <div class="stat-card"><div class="value" id="fnCount">0</div><div class="label">⚠️ Missed Attack</div></div>
             <div class="stat-card"><div class="value" id="retrainStatus">0/50</div><div class="label">🔄 Retrain Progress</div></div>
         </div>
-
         <div class="panel">
             <h2>📋 Incident History</h2>
             <div id="feedbackIncidents"><div class="empty">No incidents validated yet. Click the buttons in the Incidents page to validate.</div></div>
@@ -68,18 +74,53 @@
 
     <script src="/js/feedback.js"></script>
     <script>
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+                if (data.authenticated) {
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#'; authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.className = 'user-name';
+                } else {
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                }
+            } catch (e) {
+                const authLink = document.getElementById('authLink');
+                authLink.innerHTML = '🔑 Sign In';
+                authLink.href = '/pages/login.html';
+                authLink.className = 'login-link';
+            }
+        }
+        async function logout() {
+            try { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/'; } catch (e) { window.location.href = '/'; }
+        }
         async function checkAuth() {
             try {
                 const response = await fetch('/api/check_auth');
                 const data = await response.json();
-                if (!data.authenticated) {
-                    window.location.href = '/pages/login.html';
-                }
-            } catch (e) {
-                window.location.href = '/pages/login.html';
-            }
+                if (!data.authenticated) window.location.href = '/pages/login.html';
+            } catch (e) { window.location.href = '/pages/login.html'; }
         }
-        checkAuth();
+        document.addEventListener('DOMContentLoaded', function() { checkAuth(); updateAuthState(); setInterval(updateAuthState, 30000); });
+        function forceRetrain() {
+            if (!confirm('Force retraining?')) return;
+            fetch('/api/retrain', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        alert('✅ Retraining completed! New accuracy: ' + (data.feedback?.accuracy * 100).toFixed(0) + '%');
+                        location.reload();
+                    } else {
+                        alert('Retraining failed: ' + (data.message || 'Unknown error'));
+                    }
+                })
+                .catch(err => alert('Network error: ' + err.message));
+        }
     </script>
 </body>
 </html>

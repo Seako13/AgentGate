@@ -5,6 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AgentGate — Threat Intel</title>
     <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .nav-links .user-name { color: #00d4ff; cursor: pointer; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; font-weight: 600; }
+        .nav-links .user-name:hover { background: rgba(255, 68, 68, 0.1); color: #ff4444; }
+        .nav-links .user-name .logout-hint { display: none; color: #ff4444; }
+        .nav-links .user-name:hover .logout-hint { display: inline; }
+        .nav-links .user-name:hover .user-label { display: none; }
+        .nav-links .login-link { color: #00d4ff !important; font-weight: 700; }
+        .nav-links .login-link:hover { background: rgba(0, 212, 255, 0.1) !important; }
+        .threat-item { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #0d0d0d; font-size: 13px; }
+        .threat-item .malicious { color: #ff4444; font-weight: 700; }
+        .container { max-width: 1400px; margin: 20px auto; padding: 0 20px; }
+        .container h1 { color: #00d4ff; font-size: 28px; margin-bottom: 5px; }
+        .empty { text-align: center; color: #556677; padding: 40px 0; }
+        .panel { background: #111927; border: 1px solid #1a2a3a; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+        .panel h2 { font-size: 14px; color: #8899aa; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #1a2a3a; padding-bottom: 10px; }
+        .score { padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+        .score.low { background: #1a3a2a; color: #00ff88; }
+        .score.medium { background: #3a3a1a; color: #ffaa00; }
+        .score.high { background: #3a1a1a; color: #ff4444; }
+    </style>
 </head>
 <body>
     <nav class="navbar">
@@ -13,7 +33,7 @@
                 <span class="logo-icon">🛡️</span>
                 <span class="logo-text">AgentGate</span>
             </div>
-            <ul class="nav-links">
+            <ul class="nav-links" id="navLinks">
                 <li><a href="/">Home</a></li>
                 <li><a href="/pages/dashboard.html">Dashboard</a></li>
                 <li><a href="/pages/incidents.html">Incidents</a></li>
@@ -21,7 +41,9 @@
                 <li><a href="/pages/threat-intel.html" class="active">Threat Intel</a></li>
                 <li><a href="/pages/feedback.html">Feedback</a></li>
                 <li><a href="/pages/settings.html">Settings</a></li>
-                <li><a href="/pages/login.html" class="login-link">🔑 Sign In</a></li>
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
             </ul>
         </div>
     </nav>
@@ -29,26 +51,46 @@
     <div class="container">
         <h1>🕵️ Threat Intelligence</h1>
         <p style="color:#8899aa;">Known-malicious IPs tracked by the system</p>
-
-        <div class="threat-table" id="threatIntelTable">
+        <div class="panel" id="threatIntelTable">
             <div class="empty">No known-malicious IPs tracked yet</div>
         </div>
     </div>
 
     <script src="/js/threat-intel.js"></script>
     <script>
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+                if (data.authenticated) {
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#'; authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.className = 'user-name';
+                } else {
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                }
+            } catch (e) {
+                const authLink = document.getElementById('authLink');
+                authLink.innerHTML = '🔑 Sign In';
+                authLink.href = '/pages/login.html';
+                authLink.className = 'login-link';
+            }
+        }
+        async function logout() {
+            try { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/'; } catch (e) { window.location.href = '/'; }
+        }
         async function checkAuth() {
             try {
                 const response = await fetch('/api/check_auth');
                 const data = await response.json();
-                if (!data.authenticated) {
-                    window.location.href = '/pages/login.html';
-                }
-            } catch (e) {
-                window.location.href = '/pages/login.html';
-            }
+                if (!data.authenticated) window.location.href = '/pages/login.html';
+            } catch (e) { window.location.href = '/pages/login.html'; }
         }
-        checkAuth();
+        document.addEventListener('DOMContentLoaded', function() { checkAuth(); updateAuthState(); setInterval(updateAuthState, 30000); });
     </script>
 </body>
 </html>
