@@ -538,6 +538,31 @@ def deny_action(approval_id):
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
 
+# ── One-Time Setup ──────────────────────────────────────────────────────
+@app.route('/api/setup', methods=['POST'])
+def setup_first_admin():
+    """One-time setup — only works if no users exist."""
+    from auth import users_exist, create_user, validate_password
+    
+    if users_exist():
+        return jsonify({'error': 'System already has users. Use /api/users to manage.'}), 403
+    
+    data = request.get_json()
+    username = data.get('username', 'admin')
+    password = data.get('password')
+    
+    if not password:
+        return jsonify({'error': 'Password required'}), 400
+    
+    valid, msg = validate_password(password)
+    if not valid:
+        return jsonify({'error': msg}), 400
+    
+    success, msg = create_user(username, password, 'super_admin')
+    if success:
+        return jsonify({'success': True, 'message': msg, 'username': username})
+    return jsonify({'error': msg}), 400
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
