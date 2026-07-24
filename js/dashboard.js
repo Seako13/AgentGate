@@ -1,4 +1,4 @@
-// AgentGate — Dashboard JS (Complete with Real-Time Accuracy)
+// AgentGate — Dashboard JS (Complete with Incident Numbers & Timestamps)
 
 let incidents = [];
 let riskChart = null;
@@ -46,16 +46,41 @@ function renderIncidents() {
         return;
     }
     let html = '';
-    incidents.slice().reverse().slice(0, 30).forEach((inc, idx) => {
+    // Show most recent first, but number them by incident order
+    const reversed = [...incidents].reverse();
+    reversed.forEach((inc, idx) => {
         const realIdx = incidents.length - 1 - idx;
+        const incidentNumber = realIdx + 1; // 1-based numbering
         const score = inc.correlation_score || 0;
         const scoreClass = score < 30 ? 'low' : (score < 60 ? 'medium' : 'high');
-        const time = new Date(inc.timestamp).toLocaleTimeString();
+        
+        // Format timestamp correctly
+        let timeDisplay = 'Unknown time';
+        if (inc.timestamp) {
+            try {
+                const date = new Date(inc.timestamp);
+                if (!isNaN(date.getTime())) {
+                    timeDisplay = date.toLocaleString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                        hour12: true
+                    });
+                }
+            } catch (e) {
+                timeDisplay = inc.timestamp || 'Unknown time';
+            }
+        }
+        
         const mitre = inc.mitre_technique || inc.event?.event_type || '';
         
         html += `
             <div class="incident-item" onclick="showDetail(${realIdx})">
                 <div>
+                    <span style="color:#556677;font-size:11px;font-weight:bold;margin-right:8px;">#${incidentNumber}</span>
                     <span class="ip">${inc.event?.source_ip || 'Unknown'}</span>
                     <span style="color:#556677;font-size:12px;margin-left:8px;">${inc.event?.event_type || 'Unknown'}</span>
                     ${mitre ? `<span class="mitre-badge">${mitre}</span>` : ''}
@@ -63,7 +88,7 @@ function renderIncidents() {
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <span class="score ${scoreClass}">${score}</span>
                     <span class="action">${inc.action || 'Unknown'}</span>
-                    <span class="time">${time}</span>
+                    <span class="time" style="font-size:11px;color:#556677;">${timeDisplay}</span>
                 </div>
             </div>
         `;
@@ -85,6 +110,27 @@ function showDetail(idx) {
     const llmBadge = isLLMReal ? '✅ Real LLM' : '⚠️ Simulated';
     const llmColor = isLLMReal ? '#00ff88' : '#ffaa00';
     
+    // Format timestamp for detail view
+    let timeDisplay = 'Unknown time';
+    if (inc.timestamp) {
+        try {
+            const date = new Date(inc.timestamp);
+            if (!isNaN(date.getTime())) {
+                timeDisplay = date.toLocaleString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: true
+                });
+            }
+        } catch (e) {
+            timeDisplay = inc.timestamp || 'Unknown time';
+        }
+    }
+    
     content.innerHTML = `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:15px;">
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Incident ID</span><div style="color:#e0e0e0;font-weight:bold;">${inc.incident_id || 'N/A'}</div></div>
@@ -97,7 +143,7 @@ function showDetail(idx) {
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">MITRE Tactic</span><div style="color:#ffaa00;font-weight:bold;">${inc.mitre_tactic || 'N/A'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Known Malicious</span><div style="color:${inc.known_malicious ? '#ff4444' : '#00ff88'};font-weight:bold;">${inc.known_malicious ? 'Yes' : 'No'}</div></div>
             <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">LLM Status</span><div style="color:${llmColor};font-weight:bold;">${llmBadge}</div></div>
-            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Timestamp</span><div style="color:#556677;font-weight:bold;">${new Date(inc.timestamp).toLocaleString()}</div></div>
+            <div><span style="color:#8899aa;font-size:11px;text-transform:uppercase;">Timestamp</span><div style="color:#556677;font-weight:bold;">${timeDisplay}</div></div>
         </div>
         <div style="padding:12px;background:#0a0e17;border-left:3px solid #00d4ff;border-radius:4px;font-size:13px;color:#8899aa;margin-bottom:10px;">
             <strong style="color:#00d4ff;">🧠 LLM Reasoning:</strong> ${llmReasoning}
