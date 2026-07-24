@@ -5,6 +5,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AgentGate — Autonomous SOC</title>
     <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .login-banner {
+            background: linear-gradient(135deg, rgba(0, 212, 255, 0.08), rgba(0, 212, 255, 0.02));
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            border-radius: 10px;
+            padding: 20px 30px;
+            margin: 20px auto;
+            max-width: 800px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .login-banner p {
+            color: #8899aa;
+            font-size: 14px;
+            margin: 0;
+        }
+        .login-banner .btn-login {
+            background: linear-gradient(135deg, #00d4ff, #0099cc);
+            color: #0a0a0a;
+            padding: 10px 30px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-size: 14px;
+            transition: all 0.3s;
+            border: none;
+            cursor: pointer;
+        }
+        .login-banner .btn-login:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.3);
+        }
+        @media (max-width: 600px) {
+            .login-banner {
+                flex-direction: column;
+                text-align: center;
+                padding: 15px 20px;
+            }
+        }
+    </style>
 </head>
 <body>
     <nav class="navbar">
@@ -25,12 +70,18 @@
         </div>
     </nav>
 
+    <!-- Login Banner for First-Time Users -->
+    <div class="login-banner">
+        <p>🔐 <strong>Access the dashboard</strong> — Sign in to monitor threats, validate incidents, and manage your SOC operations.</p>
+        <a href="/pages/login.html" class="btn-login">Sign In</a>
+    </div>
+
     <header class="hero">
         <div class="hero-container">
             <h1>Autonomous SOC Agent</h1>
             <p>AI-powered threat detection, correlation, and enforcement</p>
             <div class="hero-buttons">
-                <a href="/pages/dashboard.html" class="btn btn-primary">Launch Dashboard</a>
+                <a href="/pages/login.html" class="btn btn-primary">Launch Dashboard</a>
                 <a href="#features" class="btn btn-secondary">Learn More</a>
             </div>
         </div>

@@ -7,9 +7,8 @@ import sys
 import logging
 import traceback
 from threading import Lock
-from functools import wraps
 from datetime import datetime
-from flask import Flask, send_from_directory, request, jsonify, session, redirect, url_for
+from flask import Flask, send_from_directory, request, jsonify, session, redirect
 from flask_cors import CORS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -24,7 +23,7 @@ app.config['SESSION_COOKIE_SECURE'] = True
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
-# ── CORS — Lock to dashboard origin ────────────────────────────────────
+# ── CORS ──────────────────────────────────────────────────────────────────
 CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
 
 # ── Auth ──────────────────────────────────────────────────────────────────
@@ -61,32 +60,42 @@ counter = 0
 # ── Serve Frontend ────────────────────────────────────────────────────────
 
 @app.route('/')
-def serve_index():
-    return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
+def root():
+    """Redirect to login page."""
+    return redirect('/pages/login.html')
+
+@app.route('/pages/<path:path>')
+def serve_pages(path):
+    """Serve HTML pages — redirect to login if not authenticated."""
+    # Allow login page without authentication
+    if path == 'login.html':
+        return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+    
+    # Check authentication for all other pages
+    if not session.get('logged_in'):
+        return redirect('/pages/login.html')
+    
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
 
 
 @app.route('/css/<path:path>')
 def serve_css(path):
+    """Serve CSS files — allowed without auth."""
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
 
 
 @app.route('/js/<path:path>')
 def serve_js(path):
+    """Serve JS files — allowed without auth."""
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
 
 
-@app.route('/pages/<path:path>')
-def serve_pages(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+@app.route('/favicon.ico')
+def favicon():
+    return '', 204
 
 
 # ── Auth Routes ────────────────────────────────────────────────────────────
-
-@app.route('/login', methods=['GET'])
-def login_page():
-    """Serve the login page."""
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), 'login.html')
-
 
 @app.route('/api/login', methods=['POST'])
 def login():
