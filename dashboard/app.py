@@ -69,7 +69,7 @@ def root():
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
-    if path in ['login.html', 'how-to.html']:
+    if path in ['login.html', 'how-to.html', 'users.html']:
         return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
     if not session.get('logged_in'):
         return redirect('/pages/login.html')

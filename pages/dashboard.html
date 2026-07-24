@@ -7,6 +7,33 @@
     <link rel="stylesheet" href="/css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
+        /* ── Role Badge ── */
+        .role-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+        .role-super_admin {
+            background: rgba(255, 215, 0, 0.15);
+            color: #ffd700;
+            border: 1px solid rgba(255, 215, 0, 0.3);
+        }
+        .role-analyst {
+            background: rgba(0, 212, 255, 0.15);
+            color: #00d4ff;
+            border: 1px solid rgba(0, 212, 255, 0.3);
+        }
+        .role-read_only {
+            background: rgba(255, 255, 255, 0.08);
+            color: #8899aa;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
         .nav-links .user-name {
             color: #00d4ff;
             cursor: pointer;
@@ -14,6 +41,9 @@
             border-radius: 6px;
             transition: all 0.2s;
             font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
         .nav-links .user-name:hover {
             background: rgba(255, 68, 68, 0.1);
@@ -36,6 +66,16 @@
         .nav-links .login-link:hover {
             background: rgba(0, 212, 255, 0.1) !important;
         }
+        .session-timer {
+            color: #556677;
+            font-size: 11px;
+            padding: 8px 10px;
+            opacity: 0.7;
+        }
+        .session-timer.warning {
+            color: #ffaa00;
+            opacity: 1;
+        }
     </style>
 </head>
 <body>
@@ -46,22 +86,21 @@
                 <span class="logo-text">AgentGate</span>
             </div>
             <ul class="nav-links" id="navLinks">
-                <li><a href="/">Home</a></li>
-                <li><a href="/pages/dashboard.html" class="active">Dashboard</a></li>
-                <li><a href="/pages/incidents.html">Incidents</a></li>
-                <li><a href="/pages/mitre.html">MITRE Map</a></li>
-                <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
-                <li><a href="/pages/feedback.html">Feedback</a></li>
-                <li><a href="/pages/settings.html">Settings</a></li>
+                <!-- Dynamic tabs will be rendered by JS -->
                 <li id="authNavItem">
                     <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
                 </li>
+                <li id="roleBadgeContainer" style="display:none;">
+                    <span id="roleBadge" class="role-badge role-read_only">Loading...</span>
+                </li>
+                <li id="sessionTimer" class="session-timer">⏱️ 5:00</li>
             </ul>
         </div>
     </nav>
 
     <div class="container">
         <h1>📊 Live Dashboard</h1>
+
         <div class="stats-grid" id="statsGrid">
             <div class="stat-card"><div class="value" id="totalIncidents">0</div><div class="label">Total Incidents</div></div>
             <div class="stat-card critical"><div class="value" id="criticalAlerts">0</div><div class="label">Critical Alerts</div></div>
@@ -69,57 +108,222 @@
             <div class="stat-card purple"><div class="value" id="honeypotCount">0</div><div class="label">Honeypot Routes</div></div>
             <div class="stat-card success"><div class="value" id="modelAccuracy">90%</div><div class="label">Model Accuracy</div></div>
         </div>
+
         <div class="log-input">
             <input type="text" id="logInput" placeholder="Paste auth.log line here..." />
             <button onclick="sendLog()">Process</button>
             <button class="btn-bulk" onclick="sendBulkAttack()">SSH Brute</button>
             <button class="btn-clear" onclick="clearAll()">Clear</button>
         </div>
+
         <div class="main-grid">
-            <div class="panel"><h2>📋 Incident Feed</h2><div id="incidentList"><div class="empty">Waiting for incidents...</div></div></div>
+            <div class="panel">
+                <h2>📋 Incident Feed</h2>
+                <div id="incidentList"><div class="empty">Waiting for incidents...</div></div>
+            </div>
             <div>
-                <div class="panel"><h2>🧠 MITRE ATT&CK Map</h2><div id="mitreList"><div class="empty">No threats mapped yet</div></div></div>
-                <div class="panel" style="margin-top:20px;"><h2>📈 Risk Timeline</h2><div class="chart-container"><canvas id="riskChart"></canvas></div></div>
+                <div class="panel">
+                    <h2>🧠 MITRE ATT&CK Map</h2>
+                    <div id="mitreList"><div class="empty">No threats mapped yet</div></div>
+                </div>
+                <div class="panel" style="margin-top:20px;">
+                    <h2>📈 Risk Timeline</h2>
+                    <div class="chart-container"><canvas id="riskChart"></canvas></div>
+                </div>
             </div>
         </div>
-        <div class="detail-panel" id="detailPanel"><h3>🔍 Incident Details</h3><div id="detailContent"></div></div>
+
+        <div class="detail-panel" id="detailPanel">
+            <h3>🔍 Incident Details</h3>
+            <div id="detailContent"></div>
+        </div>
     </div>
 
     <script src="/js/dashboard.js"></script>
     <script>
+        // ── Role Badge & Dynamic Navbar ──────────────────────────────
+        let sessionTimeout = 300; // 5 minutes in seconds
+        let timerInterval = null;
+        let logoutTimeout = null;
+
+        const ROLE_LABELS = {
+            'super_admin': '👑 Super Admin',
+            'analyst': '🛡️ Analyst',
+            'read_only': '👁️ Read-Only'
+        };
+
+        // ── Permission → Tab Mapping ─────────────────────────────────
+        const TAB_PERMISSIONS = {
+            'view_incidents': { label: 'Dashboard', url: '/pages/dashboard.html' },
+            'view_incidents': { label: 'Incidents', url: '/pages/incidents.html' },
+            'view_incidents': { label: 'MITRE Map', url: '/pages/mitre.html' },
+            'view_incidents': { label: 'Threat Intel', url: '/pages/threat-intel.html' },
+            'view_incidents': { label: 'Feedback', url: '/pages/feedback.html' },
+            'change_settings': { label: 'Settings', url: '/pages/settings.html' },
+            'manage_users': { label: 'Users', url: '/pages/users.html' }
+        };
+
+        const ALL_TABS = [
+            { label: 'Home', url: '/', permission: null },
+            { label: 'Dashboard', url: '/pages/dashboard.html', permission: 'view_incidents' },
+            { label: 'Incidents', url: '/pages/incidents.html', permission: 'view_incidents' },
+            { label: 'MITRE Map', url: '/pages/mitre.html', permission: 'view_incidents' },
+            { label: 'Threat Intel', url: '/pages/threat-intel.html', permission: 'view_incidents' },
+            { label: 'Feedback', url: '/pages/feedback.html', permission: 'view_incidents' },
+            { label: 'Settings', url: '/pages/settings.html', permission: 'change_settings' },
+            { label: 'Users', url: '/pages/users.html', permission: 'manage_users' }
+        ];
+
+        // ── Build Dynamic Navbar ──────────────────────────────────────
+        function buildNavbar(permissions) {
+            const navLinks = document.getElementById('navLinks');
+            // Remove existing tabs (keep auth, badge, timer)
+            const itemsToKeep = ['authNavItem', 'roleBadgeContainer', 'sessionTimer'];
+            const existingItems = navLinks.querySelectorAll('li:not([id])');
+            existingItems.forEach(el => el.remove());
+
+            // Build tabs based on permissions
+            let tabHtml = '';
+            const currentPath = window.location.pathname;
+
+            for (const tab of ALL_TABS) {
+                if (tab.permission === null || (permissions && permissions[tab.permission])) {
+                    const active = currentPath === tab.url ? 'active' : '';
+                    tabHtml += `<li><a href="${tab.url}" class="${active}">${tab.label}</a></li>`;
+                }
+            }
+
+            // Insert tabs before the auth item
+            const authItem = document.getElementById('authNavItem');
+            authItem.insertAdjacentHTML('beforebegin', tabHtml);
+        }
+
+        // ── Update Auth State ────────────────────────────────────────
         async function updateAuthState() {
             try {
                 const response = await fetch('/api/check_auth');
                 const data = await response.json();
                 const authLink = document.getElementById('authLink');
+                const roleBadge = document.getElementById('roleBadge');
+                const badgeContainer = document.getElementById('roleBadgeContainer');
+
                 if (data.authenticated) {
+                    const role = data.role || 'read_only';
+                    const roleLabel = ROLE_LABELS[role] || role;
+                    const roleClass = `role-${role}`;
+
+                    // Update auth link
                     authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
-                    authLink.href = '#'; authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.href = '#';
+                    authLink.onclick = function(e) { e.preventDefault(); logout(); };
                     authLink.className = 'user-name';
+
+                    // Update role badge
+                    roleBadge.textContent = roleLabel;
+                    roleBadge.className = `role-badge ${roleClass}`;
+                    badgeContainer.style.display = 'inline-block';
+
+                    // Build dynamic navbar
+                    buildNavbar(data.permissions || {});
+
+                    // Start session timer
+                    startSessionTimer();
+
+                    // Reset inactivity timer
+                    resetInactivityTimer();
+
+                    // Add event listeners for activity
+                    document.addEventListener('click', resetInactivityTimer);
+                    document.addEventListener('keydown', resetInactivityTimer);
+                    document.addEventListener('mousemove', resetInactivityTimer);
+
                 } else {
                     authLink.innerHTML = '🔑 Sign In';
                     authLink.href = '/pages/login.html';
                     authLink.className = 'login-link';
                     authLink.onclick = null;
+                    badgeContainer.style.display = 'none';
+                    stopSessionTimer();
                 }
             } catch (e) {
-                const authLink = document.getElementById('authLink');
-                authLink.innerHTML = '🔑 Sign In';
-                authLink.href = '/pages/login.html';
-                authLink.className = 'login-link';
+                console.log('Auth check failed:', e);
             }
         }
-        async function logout() {
-            try { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/'; } catch (e) { window.location.href = '/'; }
+
+        // ── Session Timer ──────────────────────────────────────────────
+        function startSessionTimer() {
+            sessionTimeout = 300; // 5 minutes
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.style.display = 'block';
+            timerEl.classList.remove('warning');
+
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                sessionTimeout--;
+                const mins = Math.floor(sessionTimeout / 60);
+                const secs = sessionTimeout % 60;
+                timerEl.textContent = `⏱️ ${mins}:${secs.toString().padStart(2, '0')}`;
+
+                if (sessionTimeout < 30) {
+                    timerEl.classList.add('warning');
+                }
+
+                if (sessionTimeout <= 0) {
+                    clearInterval(timerInterval);
+                    logout();
+                }
+            }, 1000);
         }
+
+        function stopSessionTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.textContent = '⏱️ 5:00';
+            timerEl.classList.remove('warning');
+        }
+
+        function resetInactivityTimer() {
+            if (sessionTimeout <= 0) return;
+            sessionTimeout = 300; // Reset to 5 minutes
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.classList.remove('warning');
+        }
+
+        // ── Logout ──────────────────────────────────────────────────────
+        async function logout() {
+            try {
+                await fetch('/api/logout', { method: 'POST' });
+                stopSessionTimer();
+                document.removeEventListener('click', resetInactivityTimer);
+                document.removeEventListener('keydown', resetInactivityTimer);
+                document.removeEventListener('mousemove', resetInactivityTimer);
+                window.location.href = '/pages/login.html';
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
+        }
+
+        // ── Check Auth on Load ────────────────────────────────────────
         async function checkAuth() {
             try {
                 const response = await fetch('/api/check_auth');
                 const data = await response.json();
-                if (!data.authenticated) window.location.href = '/pages/login.html';
-            } catch (e) { window.location.href = '/pages/login.html'; }
+                if (!data.authenticated) {
+                    window.location.href = '/pages/login.html';
+                }
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
         }
-        document.addEventListener('DOMContentLoaded', function() { checkAuth(); updateAuthState(); setInterval(updateAuthState, 30000); });
+
+        document.addEventListener('DOMContentLoaded', function() {
+            checkAuth();
+            updateAuthState();
+            setInterval(updateAuthState, 30000);
+        });
     </script>
 </body>
 </html>

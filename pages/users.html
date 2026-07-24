@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentGate — User Management</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .role-badge {
+            display: inline-block;
+            padding: 3px 12px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .role-super_admin { background: rgba(255,215,0,0.15); color: #ffd700; border: 1px solid rgba(255,215,0,0.3); }
+        .role-analyst { background: rgba(0,212,255,0.15); color: #00d4ff; border: 1px solid rgba(0,212,255,0.3); }
+        .role-read_only { background: rgba(255,255,255,0.08); color: #8899aa; border: 1px solid rgba(255,255,255,0.1); }
+        .user-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        .user-table th { text-align: left; padding: 12px; background: #0d1520; color: #8899aa; border-bottom: 1px solid #1a2a3a; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .user-table td { padding: 12px; border-bottom: 1px solid #0d1a2a; }
+        .user-table tr:hover td { background: #0d1520; }
+        .btn { padding: 8px 16px; border-radius: 6px; border: none; font-weight: 700; font-size: 12px; cursor: pointer; transition: all 0.3s; }
+        .btn-danger { background: #ff4444; color: #fff; }
+        .btn-danger:hover { background: #cc0000; }
+        .btn-warning { background: #ffaa00; color: #0a0a0a; }
+        .btn-warning:hover { background: #e69900; }
+        .btn-primary { background: #00d4ff; color: #0a0a0a; }
+        .btn-primary:hover { background: #00b8e6; }
+        .btn-sm { padding: 4px 12px; font-size: 11px; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; color: #8899aa; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+        .form-group input, .form-group select { width: 100%; padding: 10px 14px; background: #0a0e17; border: 1px solid #1a2a3a; border-radius: 6px; color: #e0e0e0; font-size: 14px; }
+        .form-group input:focus { outline: none; border-color: #00d4ff; }
+        .panel { background: #111927; border: 1px solid #1a2a3a; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+        .panel h2 { font-size: 14px; color: #8899aa; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid #1a2a3a; padding-bottom: 10px; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .empty { text-align: center; color: #556677; padding: 40px 0; }
+        .nav-links .user-name { color: #00d4ff; cursor: pointer; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .nav-links .user-name:hover { background: rgba(255, 68, 68, 0.1); color: #ff4444; }
+        .nav-links .user-name .logout-hint { display: none; color: #ff4444; }
+        .nav-links .user-name:hover .logout-hint { display: inline; }
+        .nav-links .user-name:hover .user-label { display: none; }
+        .nav-links .login-link { color: #00d4ff !important; font-weight: 700; }
+        .nav-links .login-link:hover { background: rgba(0, 212, 255, 0.1) !important; }
+        .session-timer { color: #556677; font-size: 11px; padding: 8px 10px; opacity: 0.7; }
+        .session-timer.warning { color: #ffaa00; opacity: 1; }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-logo">
+                <span class="logo-icon">🛡️</span>
+                <span class="logo-text">AgentGate</span>
+            </div>
+            <ul class="nav-links" id="navLinks">
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
+                <li id="roleBadgeContainer" style="display:none;">
+                    <span id="roleBadge" class="role-badge role-read_only">Loading...</span>
+                </li>
+                <li id="sessionTimer" class="session-timer">⏱️ 5:00</li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h1>👥 User Management</h1>
+        <p style="color:#8899aa;">Create, manage, and assign roles to users</p>
+
+        <div class="grid-2">
+            <div class="panel">
+                <h2>➕ Create New User</h2>
+                <div class="form-group">
+                    <label>Username</label>
+                    <input type="text" id="newUsername" placeholder="Enter username">
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input type="password" id="newPassword" placeholder="Enter password (min 10 chars)">
+                </div>
+                <div class="form-group">
+                    <label>Role</label>
+                    <select id="newRole">
+                        <option value="analyst">Analyst</option>
+                        <option value="read_only">Read-Only</option>
+                        <option value="super_admin">Super Admin</option>
+                    </select>
+                </div>
+                <button class="btn btn-primary" onclick="createUser()">Create User</button>
+            </div>
+
+            <div class="panel">
+                <h2>📋 User List</h2>
+                <div id="userList">
+                    <div class="empty">Loading users...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── Role Badge & Dynamic Navbar ──────────────────────────────
+        let sessionTimeout = 300;
+        let timerInterval = null;
+
+        const ROLE_LABELS = {
+            'super_admin': '👑 Super Admin',
+            'analyst': '🛡️ Analyst',
+            'read_only': '👁️ Read-Only'
+        };
+
+        const ALL_TABS = [
+            { label: 'Home', url: '/', permission: null },
+            { label: 'Dashboard', url: '/pages/dashboard.html', permission: 'view_incidents' },
+            { label: 'Incidents', url: '/pages/incidents.html', permission: 'view_incidents' },
+            { label: 'MITRE Map', url: '/pages/mitre.html', permission: 'view_incidents' },
+            { label: 'Threat Intel', url: '/pages/threat-intel.html', permission: 'view_incidents' },
+            { label: 'Feedback', url: '/pages/feedback.html', permission: 'view_incidents' },
+            { label: 'Settings', url: '/pages/settings.html', permission: 'change_settings' },
+            { label: 'Users', url: '/pages/users.html', permission: 'manage_users' }
+        ];
+
+        function buildNavbar(permissions) {
+            const navLinks = document.getElementById('navLinks');
+            const existingItems = navLinks.querySelectorAll('li:not([id])');
+            existingItems.forEach(el => el.remove());
+
+            let tabHtml = '';
+            const currentPath = window.location.pathname;
+
+            for (const tab of ALL_TABS) {
+                if (tab.permission === null || (permissions && permissions[tab.permission])) {
+                    const active = currentPath === tab.url ? 'active' : '';
+                    tabHtml += `<li><a href="${tab.url}" class="${active}">${tab.label}</a></li>`;
+                }
+            }
+
+            const authItem = document.getElementById('authNavItem');
+            authItem.insertAdjacentHTML('beforebegin', tabHtml);
+        }
+
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+                const roleBadge = document.getElementById('roleBadge');
+                const badgeContainer = document.getElementById('roleBadgeContainer');
+
+                if (data.authenticated) {
+                    const role = data.role || 'read_only';
+                    const roleLabel = ROLE_LABELS[role] || role;
+                    const roleClass = `role-${role}`;
+
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#';
+                    authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.className = 'user-name';
+
+                    roleBadge.textContent = roleLabel;
+                    roleBadge.className = `role-badge ${roleClass}`;
+                    badgeContainer.style.display = 'inline-block';
+
+                    buildNavbar(data.permissions || {});
+                    startSessionTimer();
+
+                    document.addEventListener('click', resetInactivityTimer);
+                    document.addEventListener('keydown', resetInactivityTimer);
+                    document.addEventListener('mousemove', resetInactivityTimer);
+
+                } else {
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                    badgeContainer.style.display = 'none';
+                    stopSessionTimer();
+                }
+            } catch (e) {
+                console.log('Auth check failed:', e);
+            }
+        }
+
+        function startSessionTimer() {
+            sessionTimeout = 300;
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.style.display = 'block';
+            timerEl.classList.remove('warning');
+
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                sessionTimeout--;
+                const mins = Math.floor(sessionTimeout / 60);
+                const secs = sessionTimeout % 60;
+                timerEl.textContent = `⏱️ ${mins}:${secs.toString().padStart(2, '0')}`;
+                if (sessionTimeout < 30) timerEl.classList.add('warning');
+                if (sessionTimeout <= 0) { clearInterval(timerInterval); logout(); }
+            }, 1000);
+        }
+
+        function stopSessionTimer() {
+            if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.textContent = '⏱️ 5:00';
+            timerEl.classList.remove('warning');
+        }
+
+        function resetInactivityTimer() {
+            if (sessionTimeout <= 0) return;
+            sessionTimeout = 300;
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.classList.remove('warning');
+        }
+
+        async function logout() {
+            try {
+                await fetch('/api/logout', { method: 'POST' });
+                stopSessionTimer();
+                document.removeEventListener('click', resetInactivityTimer);
+                document.removeEventListener('keydown', resetInactivityTimer);
+                document.removeEventListener('mousemove', resetInactivityTimer);
+                window.location.href = '/pages/login.html';
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
+        }
+
+        async function checkAuth() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                if (!data.authenticated) window.location.href = '/pages/login.html';
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
+        }
+
+        // ── User Management ────────────────────────────────────────────
+        async function loadUsers() {
+            try {
+                const response = await fetch('/api/users');
+                const data = await response.json();
+                const container = document.getElementById('userList');
+
+                if (!data.users || data.users.length === 0) {
+                    container.innerHTML = '<div class="empty">No users found</div>';
+                    return;
+                }
+
+                let html = `
+                    <table class="user-table">
+                        <thead>
+                            <tr>
+                                <th>Username</th>
+                                <th>Role</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+
+                for (const user of data.users) {
+                    const roleLabel = ROLE_LABELS[user.role] || user.role;
+                    const roleClass = `role-${user.role}`;
+                    html += `
+                        <tr>
+                            <td><strong>${user.username}</strong></td>
+                            <td><span class="role-badge ${roleClass}">${roleLabel}</span></td>
+                            <td>
+                                <select onchange="updateRole('${user.username}', this.value)" class="btn btn-sm" style="background:#0a0e17;border:1px solid #1a2a3a;border-radius:4px;color:#e0e0e0;padding:4px 8px;">
+                                    <option value="super_admin" ${user.role === 'super_admin' ? 'selected' : ''}>Super Admin</option>
+                                    <option value="analyst" ${user.role === 'analyst' ? 'selected' : ''}>Analyst</option>
+                                    <option value="read_only" ${user.role === 'read_only' ? 'selected' : ''}>Read-Only</option>
+                                </select>
+                                <button class="btn btn-danger btn-sm" onclick="deleteUser('${user.username}')">Delete</button>
+                            </td>
+                        </tr>
+                    `;
+                }
+
+                html += `</tbody></table>`;
+                container.innerHTML = html;
+            } catch (error) {
+                console.error('Error loading users:', error);
+                document.getElementById('userList').innerHTML = '<div class="empty">Error loading users</div>';
+            }
+        }
+
+        async function createUser() {
+            const username = document.getElementById('newUsername').value.trim();
+            const password = document.getElementById('newPassword').value;
+            const role = document.getElementById('newRole').value;
+
+            if (!username || !password) {
+                alert('Please enter username and password');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password, role })
+                });
+                const data = await response.json();
+                if (data.success) {
+                    alert(data.message);
+                    document.getElementById('newUsername').value = '';
+                    document.getElementById('newPassword').value = '';
+                    loadUsers();
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Network error: ' + error.message);
+            }
+        }
+
+        async function updateRole(username, newRole) {
+            try {
+                const response = await fetch(`/api/users/${username}/role`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ role: newRole })
+                });
+                const data = await response.json();
+                if (data.success) {
+                    alert(data.message);
+                    loadUsers();
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Network error: ' + error.message);
+            }
+        }
+
+        async function deleteUser(username) {
+            if (!confirm(`Delete user ${username}?`)) return;
+            try {
+                const response = await fetch(`/api/users/${username}`, { method: 'DELETE' });
+                const data = await response.json();
+                if (data.success) {
+                    alert(data.message);
+                    loadUsers();
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Network error: ' + error.message);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            checkAuth();
+            updateAuthState();
+            loadUsers();
+            setInterval(updateAuthState, 30000);
+        });
+    </script>
+</body>
+</html>
