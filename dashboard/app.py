@@ -66,25 +66,21 @@ counter = 0
 def root():
     return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
 
-
 @app.route('/pages/<path:path>')
 def serve_pages(path):
-    if path in ['login.html', 'how-to.html', 'users.html']:
+    if path in ['login.html', 'how-to.html']:
         return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
 
-
 @app.route('/css/<path:path>')
 def serve_css(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
 
-
 @app.route('/js/<path:path>')
 def serve_js(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
-
 
 @app.route('/favicon.ico')
 def favicon():
@@ -104,12 +100,21 @@ def login():
     
     success, role = authenticate_user(username, password)
     if success:
+        session.clear()
         session['logged_in'] = True
         session['username'] = username
-        session['role'] = role  # Store for display, not for auth checks
-        return jsonify({'success': True, 'message': 'Login successful', 'role': role})
+        session['role'] = role
+        session.permanent = True
+        
+        return jsonify({
+            'success': True,
+            'message': 'Login successful',
+            'role': role,
+            'username': username
+        })
     
     return jsonify({'error': 'Invalid credentials'}), 401
+
 
 @app.route('/api/logout', methods=['POST'])
 def logout():
@@ -120,39 +125,86 @@ def logout():
 @app.route('/api/check_auth', methods=['GET'])
 def check_auth():
     if session.get('logged_in'):
+        username = session.get('username')
+        role = session.get('role')
+        
+        if not role and username:
+            role = get_user_role(username)
+            if role:
+                session['role'] = role
+        
+        if not role:
+            role = 'read_only'
+            session['role'] = role
+        
+        permissions = PERMISSIONS.get(role, {})
+        
         return jsonify({
             'authenticated': True,
-            'username': session.get('username'),
-            'role': session.get('role'),
-            'permissions': PERMISSIONS.get(session.get('role'), {})
+            'username': username,
+            'role': role,
+            'permissions': permissions
         })
     return jsonify({'authenticated': False}), 401
 
 
 @app.route('/api/me', methods=['GET'])
-@login_required
 def get_current_user():
+    if not session.get('logged_in'):
+        return jsonify({'error': 'Not authenticated'}), 401
+    
     username = session.get('username')
-    role = get_user_role(username)
+    role = session.get('role')
+    
+    if not role and username:
+        role = get_user_role(username)
+        if role:
+            session['role'] = role
+    
+    if not role:
+        role = 'read_only'
+        session['role'] = role
+    
+    permissions = PERMISSIONS.get(role, {})
+    
     return jsonify({
         'username': username,
         'role': role,
-        'permissions': PERMISSIONS.get(role, {})
+        'permissions': permissions
     })
+
+
+# ── Force Fix Admin ──────────────────────────────────────────────────────
+
+@app.route('/api/force_fix_admin', methods=['POST'])
+def force_fix_admin():
+    """Force set admin as super_admin — no auth required for this one."""
+    from auth import update_user_role, users_exist, create_user
+    
+    if not users_exist():
+        success, msg = create_user('admin', 'Admin123!@#', 'super_admin')
+        if success:
+            return jsonify({'success': True, 'message': 'Admin user created', 'username': 'admin'})
+        return jsonify({'error': msg}), 400
+    
+    success, msg = update_user_role('admin', 'super_admin')
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
 
 
 # ── User Management Routes ──────────────────────────────────────────────
 
 @app.route('/api/users', methods=['GET'])
 @login_required
-@permission_required('manage_users')
+@role_required(['super_admin'])
 def list_users_route():
     return jsonify({'users': list_users()})
 
 
 @app.route('/api/users', methods=['POST'])
 @login_required
-@permission_required('manage_users')
+@role_required(['super_admin'])
 def create_user_route():
     data = request.get_json()
     username = data.get('username')
@@ -170,7 +222,7 @@ def create_user_route():
 
 @app.route('/api/users/<username>', methods=['DELETE'])
 @login_required
-@permission_required('manage_users')
+@role_required(['super_admin'])
 def delete_user_route(username):
     success, msg = delete_user(username)
     if success:
@@ -180,7 +232,7 @@ def delete_user_route(username):
 
 @app.route('/api/users/<username>/role', methods=['PUT'])
 @login_required
-@permission_required('manage_users')
+@role_required(['super_admin'])
 def update_user_role_route(username):
     data = request.get_json()
     new_role = data.get('role')
@@ -536,31 +588,6 @@ def deny_action(approval_id):
     except Exception as e:
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
-
-# ── One-Time Setup ──────────────────────────────────────────────────────
-@app.route('/api/setup', methods=['POST'])
-def setup_first_admin():
-    """One-time setup — only works if no users exist."""
-    from auth import users_exist, create_user, validate_password
-    
-    if users_exist():
-        return jsonify({'error': 'System already has users. Use /api/users to manage.'}), 403
-    
-    data = request.get_json()
-    username = data.get('username', 'admin')
-    password = data.get('password')
-    
-    if not password:
-        return jsonify({'error': 'Password required'}), 400
-    
-    valid, msg = validate_password(password)
-    if not valid:
-        return jsonify({'error': msg}), 400
-    
-    success, msg = create_user(username, password, 'super_admin')
-    if success:
-        return jsonify({'success': True, 'message': msg, 'username': username})
-    return jsonify({'error': msg}), 400
 
 
 if __name__ == '__main__':

@@ -101,6 +101,8 @@ def validate_password(password):
         return False, "Password must contain at least one special character"
     return True, "Password is valid"
 
+# ── User Management ──────────────────────────────────────────────────────
+
 def create_user(username, password, role='analyst'):
     """Create a new user."""
     if role not in ROLES:
@@ -124,20 +126,23 @@ def create_user(username, password, role='analyst'):
     return True, f"User {username} created with role {role}"
 
 def authenticate_user(username, password):
+    """Authenticate a user and return (success, role)."""
     users = _load_users()
     if username not in users:
         return False, None
     if _verify_password(password, users[username]['password']):
         users[username]['last_login'] = datetime.now().isoformat()
         _save_users(users)
-        return True, users[username].get('role', 'read_only')  # <-- Must return role
+        role = users[username].get('role', 'read_only')
+        return True, role
     return False, None
 
 def get_user_role(username):
+    """Get a user's role from the database."""
     users = _load_users()
     if username in users:
         return users[username].get('role', 'read_only')
-    return None
+    return 'read_only'  # Default if user not found
 
 def user_exists(username):
     users = _load_users()
@@ -187,6 +192,8 @@ def has_permission(username, permission):
         return False
     return PERMISSIONS.get(role, {}).get(permission, False)
 
+# ── Decorators ────────────────────────────────────────────────────────────
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -194,30 +201,6 @@ def login_required(f):
             return jsonify({'error': 'Authentication required'}), 401
         return f(*args, **kwargs)
     return decorated_function
-
-def permission_required(permission):
-    """Decorator to require a specific permission — checks database directly."""
-    def decorator(f):
-        @wraps(f)
-        def decorated_function(*args, **kwargs):
-            if not session.get('logged_in'):
-                return jsonify({'error': 'Authentication required'}), 401
-            
-            username = session.get('username')
-            if not username:
-                return jsonify({'error': 'Session expired'}), 401
-            
-            # Fetch role from database
-            role = get_user_role(username)
-            if not role:
-                return jsonify({'error': 'User role not found'}), 403
-            
-            if not PERMISSIONS.get(role, {}).get(permission, False):
-                return jsonify({'error': f'Permission {permission} denied for role {role}'}), 403
-            
-            return f(*args, **kwargs)
-        return decorated_function
-    return decorator
 
 def role_required(allowed_roles):
     """Decorator to require a specific role — checks database directly."""
@@ -231,11 +214,33 @@ def role_required(allowed_roles):
             if not username:
                 return jsonify({'error': 'Session expired'}), 401
             
-            # Fetch role directly from database, not from session
             role = get_user_role(username)
             
             if role not in allowed_roles:
                 return jsonify({'error': f'Role {role} not authorized. Required: {allowed_roles}'}), 403
+            
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+def permission_required(permission):
+    """Decorator to require a specific permission — checks database directly."""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if not session.get('logged_in'):
+                return jsonify({'error': 'Authentication required'}), 401
+            
+            username = session.get('username')
+            if not username:
+                return jsonify({'error': 'Session expired'}), 401
+            
+            role = get_user_role(username)
+            if not role:
+                return jsonify({'error': 'User role not found'}), 403
+            
+            if not PERMISSIONS.get(role, {}).get(permission, False):
+                return jsonify({'error': f'Permission {permission} denied for role {role}'}), 403
             
             return f(*args, **kwargs)
         return decorated_function
