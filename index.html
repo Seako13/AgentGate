@@ -155,13 +155,14 @@
             color: #00d4ff;
         }
 
-        @media (max-width: 768px) {
-            .hero-section h1 { font-size: 32px; }
-            .hero-section p { font-size: 16px; }
-            .features-grid { grid-template-columns: 1fr; }
+        /* ── Navbar ────────────────────────────────────────────────────── */
+        .nav-links .login-link {
+            color: #00d4ff !important;
+            font-weight: 700;
         }
-
-        /* ── Navbar login state ────────────────────────────────────────── */
+        .nav-links .login-link:hover {
+            background: rgba(0, 212, 255, 0.1) !important;
+        }
         .nav-links .user-name {
             color: #00d4ff;
             cursor: pointer;
@@ -174,10 +175,6 @@
             background: rgba(255, 68, 68, 0.1);
             color: #ff4444;
         }
-        .nav-links .user-name:hover::after {
-            content: ' Logout';
-            color: #ff4444;
-        }
         .nav-links .user-name .logout-hint {
             display: none;
             color: #ff4444;
@@ -188,9 +185,16 @@
         .nav-links .user-name:hover .user-label {
             display: none;
         }
+
+        @media (max-width: 768px) {
+            .hero-section h1 { font-size: 32px; }
+            .hero-section p { font-size: 16px; }
+            .features-grid { grid-template-columns: 1fr; }
+        }
     </style>
 </head>
 <body>
+    <!-- ── Minimal Navbar ────────────────────────────────────────────── -->
     <nav class="navbar">
         <div class="nav-container">
             <div class="nav-logo">
@@ -198,13 +202,6 @@
                 <span class="logo-text">AgentGate</span>
             </div>
             <ul class="nav-links" id="navLinks">
-                <li><a href="/" class="active">Home</a></li>
-                <li><a href="/pages/dashboard.html">Dashboard</a></li>
-                <li><a href="/pages/incidents.html">Incidents</a></li>
-                <li><a href="/pages/mitre.html">MITRE Map</a></li>
-                <li><a href="/pages/threat-intel.html">Threat Intel</a></li>
-                <li><a href="/pages/feedback.html">Feedback</a></li>
-                <li><a href="/pages/settings.html">Settings</a></li>
                 <li id="authNavItem">
                     <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
                 </li>
@@ -369,7 +366,6 @@
                 const authItem = document.getElementById('authNavItem');
 
                 if (data.authenticated) {
-                    // Logged in — show username with logout on hover
                     authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
                     authLink.href = '#';
                     authLink.onclick = function(e) {
@@ -378,14 +374,12 @@
                     };
                     authLink.className = 'user-name';
                 } else {
-                    // Not logged in — show Sign In
                     authLink.innerHTML = '🔑 Sign In';
                     authLink.href = '/pages/login.html';
                     authLink.className = 'login-link';
                     authLink.onclick = null;
                 }
             } catch (e) {
-                // Default to Sign In on error
                 const authLink = document.getElementById('authLink');
                 authLink.innerHTML = '🔑 Sign In';
                 authLink.href = '/pages/login.html';
@@ -403,7 +397,6 @@
             }
         }
 
-        // ── Auto-refresh auth state every 30 seconds ─────────────────────
         document.addEventListener('DOMContentLoaded', function() {
             updateAuthState();
             setInterval(updateAuthState, 30000);
