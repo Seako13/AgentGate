@@ -1,20 +1,19 @@
 """
 AgentGate — Authentication Module
 File-based credential store with password policy enforcement.
+Uses bcrypt for secure password hashing.
 """
 
 import os
 import re
 import json
-import hashlib
-import secrets
+import bcrypt
 from datetime import datetime
 from functools import wraps
-from flask import request, jsonify, session, redirect, url_for
+from flask import request, jsonify, session
 
 # ── Credential Store ──────────────────────────────────────────────────────
 CREDENTIALS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'credentials.json')
-SALT_LENGTH = 32
 
 def _ensure_data_dir():
     """Ensure the data directory exists."""
@@ -39,20 +38,16 @@ def _save_credentials(credentials):
     with open(CREDENTIALS_FILE, 'w') as f:
         json.dump(credentials, f, indent=2)
 
-def _hash_password(password, salt=None):
-    """Hash a password with a salt."""
-    if salt is None:
-        salt = secrets.token_hex(SALT_LENGTH // 2)
-    combined = salt + password
-    hash_obj = hashlib.sha256(combined.encode())
-    return salt + ':' + hash_obj.hexdigest()
+def _hash_password(password):
+    """Hash a password using bcrypt."""
+    salt = bcrypt.gensalt()
+    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
 
 def _verify_password(password, stored_hash):
-    """Verify a password against a stored hash."""
+    """Verify a password against a stored bcrypt hash."""
     try:
-        salt, _ = stored_hash.split(':', 1)
-        return _hash_password(password, salt) == stored_hash
-    except ValueError:
+        return bcrypt.checkpw(password.encode('utf-8'), stored_hash.encode('utf-8'))
+    except Exception:
         return False
 
 def validate_password(password):
@@ -86,17 +81,13 @@ def set_credentials(username, password):
     credentials[username] = _hash_password(password)
     _save_credentials(credentials)
     
-    # Also save a plaintext copy for dev visibility (safe since only on server)
-    plaintext_file = os.path.join(os.path.dirname(CREDENTIALS_FILE), 'credentials_plaintext.txt')
-    with open(plaintext_file, 'w') as f:
-        f.write(f"AgentGate Login Credentials\n")
-        f.write(f"============================\n")
-        f.write(f"Username: {username}\n")
-        f.write(f"Password: {password}\n")
-        f.write(f"Set at: {datetime.now().isoformat()}\n")
-        f.write(f"============================\n")
-    
+    # ⚠️ No plaintext password file — never store passwords in plaintext
     return True, "Credentials set successfully"
+
+def credentials_exist():
+    """Check if any credentials exist."""
+    creds = _load_credentials()
+    return len(creds) > 0
 
 def authenticate_user(username, password):
     """Authenticate a user."""
@@ -109,10 +100,6 @@ def login_required(f):
     """Decorator to require login for routes."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        # Dev bypass: if running locally, skip auth for testing
-        if request.remote_addr in ['127.0.0.1', '::1', 'localhost'] and os.environ.get('DEV_BYPASS', 'false').lower() == 'true':
-            return f(*args, **kwargs)
-        
         if not session.get('logged_in'):
             return jsonify({'error': 'Authentication required'}), 401
         return f(*args, **kwargs)

@@ -27,7 +27,7 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
 
 # ── Auth ──────────────────────────────────────────────────────────────────
-from auth import authenticate_user, login_required, api_key_required, set_credentials, validate_password
+from auth import authenticate_user, login_required, api_key_required, set_credentials, validate_password, credentials_exist
 
 # ── Logger ──────────────────────────────────────────────────────────────
 logger = logging.getLogger(__name__)
@@ -64,14 +64,13 @@ def root():
     """Serve the public home page (no login required)."""
     return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
 
+
 @app.route('/pages/<path:path>')
 def serve_pages(path):
     """Serve HTML pages — redirect to login if not authenticated."""
-    # Allow login page without authentication
-    if path == 'login.html':
+    if path == 'login.html' or path == 'how-to.html':
         return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
     
-    # Check authentication for all other pages
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
     
@@ -80,13 +79,11 @@ def serve_pages(path):
 
 @app.route('/css/<path:path>')
 def serve_css(path):
-    """Serve CSS files — allowed without auth."""
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
 
 
 @app.route('/js/<path:path>')
 def serve_js(path):
-    """Serve JS files — allowed without auth."""
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
 
 
@@ -99,7 +96,6 @@ def favicon():
 
 @app.route('/api/login', methods=['POST'])
 def login():
-    """Authenticate user."""
     data = request.get_json()
     username = data.get('username')
     password = data.get('password')
@@ -118,6 +114,11 @@ def login():
 @app.route('/api/setup', methods=['POST'])
 def setup():
     """Set up initial admin credentials."""
+    # If credentials already exist, require authentication
+    if credentials_exist():
+        if not session.get('logged_in'):
+            return jsonify({'error': 'Authentication required. Please login first.'}), 401
+    
     data = request.get_json()
     username = data.get('username', 'admin')
     password = data.get('password')
@@ -137,14 +138,12 @@ def setup():
 
 @app.route('/api/logout', methods=['POST'])
 def logout():
-    """Log out the current user."""
     session.clear()
     return jsonify({'success': True})
 
 
 @app.route('/api/check_auth', methods=['GET'])
 def check_auth():
-    """Check if the user is authenticated."""
     if session.get('logged_in'):
         return jsonify({'authenticated': True, 'username': session.get('username')})
     return jsonify({'authenticated': False}), 401
@@ -193,9 +192,7 @@ def process_log():
         if not log_line:
             return jsonify({'error': 'No log line'}), 400
 
-        # ── 1. Parse the log ──────────────────────────────────────────────
         event = None
-        
         event = parse_auth_log(log_line)
         if not event:
             event = parse_nginx_log(log_line)
@@ -207,25 +204,20 @@ def process_log():
         if not event:
             return jsonify({'status': 'skipped', 'reason': 'Unrecognized log format'})
 
-        # ── 2. Classify ──────────────────────────────────────────────────────
         window_events = correlation_engine._windows.get(event.source_ip, [])
         upgraded_event = classify_event(event, window_events + [event])
         event = upgraded_event
 
-        # ── 3. Correlate ──────────────────────────────────────────────────────
         correlation_engine.add_event(event)
         correlation_engine.reclassify_window(event.source_ip)
         window_result = correlation_engine.evaluate_window(event.source_ip)
         correlation_score = window_result['risk_score']
 
-        # ── 4. Threat Intel ──────────────────────────────────────────────────
         intel_result = threat_intel.lookup(event.source_ip)
         known_malicious = intel_result.known_malicious
 
-        # ── 5. Risk Band ─────────────────────────────────────────────────────
         band_result = get_band(correlation_score, known_malicious)
 
-        # ── 6. MITRE Mapping ─────────────────────────────────────────────────
         mitre_map = {
             'SSH_BRUTE_FORCE': {'technique': 'T1110', 'tactic': 'Credential Access'},
             'PORT_SCAN': {'technique': 'T1046', 'tactic': 'Discovery'},
@@ -234,7 +226,6 @@ def process_log():
         }
         mitre = mitre_map.get(event.event_type, {'technique': 'Unknown', 'tactic': 'Unknown'})
 
-        # ── 7. LLM Reasoning ─────────────────────────────────────────────────
         llm_reasoning = "No LLM reasoning available"
         llm_classification = "SUSPICIOUS"
         llm_risk_score = correlation_score
@@ -257,7 +248,6 @@ def process_log():
                 logger.error(f"LLM call failed: {str(e)}\n{traceback.format_exc()}")
                 llm_reasoning = f"LLM call failed: {str(e)}"
 
-        # ── 8. Enforcement & Honeypot ──────────────────────────────────────
         action = band_result.action
         needs_approval = band_result.needs_human_approval
         honeypot_reason = "Not applicable"
@@ -277,7 +267,6 @@ def process_log():
             needs_approval=needs_approval
         )
 
-        # ── 9. Mobile Alerts ─────────────────────────────────────────────────
         if correlation_score >= 80:
             try:
                 alert_service = MobileAlertService(
@@ -296,7 +285,6 @@ def process_log():
             except Exception as e:
                 logger.error(f"Mobile alert failed: {str(e)}")
 
-        # ── 10. Build Result ─────────────────────────────────────────────────
         with incident_lock:
             counter += 1
             result = {
@@ -332,7 +320,6 @@ def process_log():
 
             incident_history.append(result)
 
-        # ── 11. Feedback Loop ──────────────────────────────────────────────────
         incident_obj = Incident(
             incident_id=result['incident_id'],
             source_ip=event.source_ip,
@@ -345,7 +332,6 @@ def process_log():
             incident_obj.llm_risk_score = llm_response.risk_score
         feedback_loop.add_incident(incident_obj)
 
-        # ── 12. Check LLM vs Correlation divergence ────────────────────────────
         if llm_response and hasattr(llm_response, 'risk_score'):
             feedback_loop.check_divergence(
                 incident_id=result['incident_id'],
@@ -353,7 +339,6 @@ def process_log():
                 correlation_score=correlation_score
             )
 
-        # ── 13. Check if retraining should run ─────────────────────────────────
         if feedback_loop.retrain_triggered:
             feedback_loop.run_retraining()
 
@@ -366,7 +351,6 @@ def process_log():
 
 @app.route('/api/clear', methods=['POST'])
 @login_required
-@api_key_required
 def clear():
     global incident_history, counter
     with incident_lock:
@@ -378,7 +362,6 @@ def clear():
 
 @app.route('/api/validate', methods=['POST'])
 @login_required
-@api_key_required
 def validate_incident():
     try:
         data = request.get_json()
@@ -403,7 +386,6 @@ def validate_incident():
 
 @app.route('/api/resolve', methods=['POST'])
 @login_required
-@api_key_required
 def resolve_incident():
     try:
         data = request.get_json()
@@ -424,7 +406,6 @@ def resolve_incident():
 
 @app.route('/api/note', methods=['POST'])
 @login_required
-@api_key_required
 def add_note():
     try:
         data = request.get_json()
@@ -449,7 +430,6 @@ def add_note():
 
 @app.route('/api/approve', methods=['POST'])
 @login_required
-@api_key_required
 def approve_action():
     try:
         data = request.get_json()
@@ -493,7 +473,6 @@ def get_pending_approvals():
 
 @app.route('/api/deny/<approval_id>', methods=['POST'])
 @login_required
-@api_key_required
 def deny_action(approval_id):
     try:
         for inc in incident_history:
