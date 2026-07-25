@@ -1,5 +1,5 @@
 """
-AgentGate — Backend API Server (Aiven MySQL — No MFA)
+AgentGate — Backend API Server (Aiven MySQL)
 """
 
 import os
@@ -192,7 +192,7 @@ def update_user_role_route(username):
     return jsonify({'error': msg}), 400
 
 
-# ── Debug Route ──────────────────────────────────────────────────────────
+# ── Debug Routes ──────────────────────────────────────────────────────────
 
 @app.route('/api/debug', methods=['GET'])
 def debug():
@@ -210,7 +210,6 @@ def debug():
         'connection_attempt': {}
     }
     
-    # Check if ca.pem exists
     result['file_exists']['ca.pem'] = os.path.exists('ca.pem')
     result['file_exists']['cwd'] = os.getcwd()
     try:
@@ -218,7 +217,6 @@ def debug():
     except:
         result['file_exists']['files'] = []
     
-    # Try to connect
     try:
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST', ''),
@@ -238,6 +236,20 @@ def debug():
         result['connection_attempt']['error'] = str(e)
     
     return jsonify(result)
+
+
+@app.route('/api/debug_users', methods=['GET'])
+def debug_users():
+    from auth import get_db_connection
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        cursor.execute("SELECT username, role FROM users")
+        users = cursor.fetchall()
+        conn.close()
+        return jsonify({'users': users})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 # ── API Routes ────────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 """
-AgentGate — Authentication Module (Aiven MySQL — Simplified)
+AgentGate — Authentication Module (Aiven MySQL)
 """
 
 import os
@@ -12,12 +12,12 @@ from flask import request, jsonify, session
 
 # ── MySQL Configuration ──────────────────────────────────────────────────
 DB_CONFIG = {
-    'host': 'mysql-183c5adc-seakomothowakgosi35-b4cb.h.aivencloud.com',
-    'port': 23546,
-    'user': 'avnadmin',
-    'password': 'YOUR_ACTUAL_PASSWORD',
-    'database': 'defaultdb',
-    'ssl': {'ca': 'ca.pem'}
+    'host': os.environ.get('MYSQL_HOST', 'mysql-183c5adc-seakomothowakgosi35-b4cb.h.aivencloud.com'),
+    'user': os.environ.get('MYSQL_USER', 'avnadmin'),
+    'password': os.environ.get('MYSQL_PASSWORD', 'AVNS_augGCp24M_Affh6jtFP'),
+    'database': os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+    'port': int(os.environ.get('MYSQL_PORT', 23546)),
+    'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
 }
 
 ROLES = ['super_admin', 'analyst', 'read_only']
