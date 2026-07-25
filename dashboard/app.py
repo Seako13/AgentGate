@@ -194,51 +194,21 @@ def update_user_role_route(username):
 
 # ── Debug Routes ──────────────────────────────────────────────────────────
 
-@app.route('/api/debug', methods=['GET'])
-def debug():
-    import pymysql  # <-- ADD THIS
-    import os
-    result = {
-        'env_vars': {
-            'MYSQL_HOST': os.environ.get('MYSQL_HOST'),
-            'MYSQL_USER': os.environ.get('MYSQL_USER'),
-            'MYSQL_DATABASE': os.environ.get('MYSQL_DATABASE'),
-            'MYSQL_PORT': os.environ.get('MYSQL_PORT'),
-            'MYSQL_CA_CERT': os.environ.get('MYSQL_CA_CERT'),
-        },
-        'file_exists': {},
-        'connection_attempt': {}
-    }
-    
-    # Check if ca.pem exists
-    result['file_exists']['ca.pem'] = os.path.exists('ca.pem')
-    result['file_exists']['cwd'] = os.getcwd()
+@app.route('/api/debug_users', methods=['GET'])
+def debug_users():
+    from auth import get_db_connection
+    import pymysql
     try:
-        result['file_exists']['files'] = os.listdir('.')
-    except:
-        result['file_exists']['files'] = []
-    
-    # Try to connect
-    try:
-        conn = pymysql.connect(
-            host=os.environ.get('MYSQL_HOST', ''),
-            user=os.environ.get('MYSQL_USER', ''),
-            password=os.environ.get('MYSQL_PASSWORD', ''),
-            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
-            port=int(os.environ.get('MYSQL_PORT', 23546) or 23546),
-            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
-        )
-        cursor = conn.cursor()
-        cursor.execute("SELECT 1")
-        cursor.fetchone()
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'error': 'Database connection failed'}), 500
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        cursor.execute("SELECT username, role FROM users")
+        users = cursor.fetchall()
         conn.close()
-        result['connection_attempt']['success'] = True
+        return jsonify({'users': users})
     except Exception as e:
-        result['connection_attempt']['success'] = False
-        result['connection_attempt']['error'] = str(e)
-    
-    return jsonify(result)
-
+        return jsonify({'error': str(e)}), 500
 @app.route('/api/debug_users', methods=['GET'])
 def debug_users():
     from auth import get_db_connection
