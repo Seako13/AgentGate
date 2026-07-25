@@ -535,21 +535,45 @@ def deny_action(approval_id):
         return jsonify({'error': 'Internal server error'}), 500
 @app.route('/api/debug', methods=['GET'])
 def debug():
-    from auth import get_db_connection, get_user_by_username, users_exist
+    import pymysql
+    import os
     result = {
-        'users_exist': users_exist(),
-        'admin_user': get_user_by_username('admin'),
-        'db_connected': False
+        'env_vars': {
+            'MYSQL_HOST': os.environ.get('MYSQL_HOST'),
+            'MYSQL_USER': os.environ.get('MYSQL_USER'),
+            'MYSQL_DATABASE': os.environ.get('MYSQL_DATABASE'),
+            'MYSQL_PORT': os.environ.get('MYSQL_PORT'),
+            'MYSQL_CA_CERT': os.environ.get('MYSQL_CA_CERT'),
+        },
+        'file_exists': {},
+        'connection_attempt': {}
     }
+    
+    # Check if ca.pem exists
+    import os
+    result['file_exists']['ca.pem'] = os.path.exists('ca.pem')
+    result['file_exists']['cwd'] = os.getcwd()
+    result['file_exists']['files'] = os.listdir('.')
+    
+    # Try to connect
     try:
-        conn = get_db_connection()
-        if conn:
-            result['db_connected'] = True
-            conn.close()
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST', ''),
+            user=os.environ.get('MYSQL_USER', ''),
+            password=os.environ.get('MYSQL_PASSWORD', ''),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546)),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
+        conn.close()
+        result['connection_attempt']['success'] = True
     except Exception as e:
-        result['db_error'] = str(e)
-    return jsonify(result)
-
-if __name__ == '__main__':
+        result['connection_attempt']['success'] = False
+        result['connection_attempt']['error'] = str(e)
+    
+    return jsonify(result)if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
