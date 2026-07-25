@@ -196,7 +196,7 @@ def update_user_role_route(username):
 
 @app.route('/api/debug', methods=['GET'])
 def debug():
-    import pymysql
+    import pymysql  # <-- ADD THIS
     import os
     result = {
         'env_vars': {
@@ -210,6 +210,7 @@ def debug():
         'connection_attempt': {}
     }
     
+    # Check if ca.pem exists
     result['file_exists']['ca.pem'] = os.path.exists('ca.pem')
     result['file_exists']['cwd'] = os.getcwd()
     try:
@@ -217,6 +218,7 @@ def debug():
     except:
         result['file_exists']['files'] = []
     
+    # Try to connect
     try:
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST', ''),
@@ -236,7 +238,6 @@ def debug():
         result['connection_attempt']['error'] = str(e)
     
     return jsonify(result)
-
 
 @app.route('/api/debug_users', methods=['GET'])
 def debug_users():
