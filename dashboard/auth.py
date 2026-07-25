@@ -12,11 +12,12 @@ from flask import request, jsonify, session
 
 # ── MySQL Configuration ──────────────────────────────────────────────────
 DB_CONFIG = {
-    'host': os.environ.get('MYSQL_HOST', 'localhost'),
-    'user': os.environ.get('MYSQL_USER', 'avnadmin'),
-    'password': os.environ.get('MYSQL_PASSWORD', ''),
-    'database': os.environ.get('MYSQL_DATABASE', 'agentgate'),
-    'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+    'host': 'mysql-183c5adc-seakomothowakgosi35-b4cb.h.aivencloud.com',
+    'port': 23546,
+    'user': 'avnadmin',
+    'password': 'YOUR_ACTUAL_PASSWORD',
+    'database': 'defaultdb',
+    'ssl': {'ca': 'ca.pem'}
 }
 
 ROLES = ['super_admin', 'analyst', 'read_only']
