@@ -533,7 +533,22 @@ def deny_action(approval_id):
     except Exception as e:
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
-
+@app.route('/api/debug', methods=['GET'])
+def debug():
+    from auth import get_db_connection, get_user_by_username, users_exist
+    result = {
+        'users_exist': users_exist(),
+        'admin_user': get_user_by_username('admin'),
+        'db_connected': False
+    }
+    try:
+        conn = get_db_connection()
+        if conn:
+            result['db_connected'] = True
+            conn.close()
+    except Exception as e:
+        result['db_error'] = str(e)
+    return jsonify(result)
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
