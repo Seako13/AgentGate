@@ -1,19 +1,16 @@
 """
-AgentGate — Authentication Module (Aiven MySQL + Mandatory MFA)
+AgentGate — Authentication Module (Aiven MySQL — Simplified)
 """
 
 import os
 import re
 import bcrypt
 import pymysql
-import pyotp
-import secrets
-import json
 from datetime import datetime
 from functools import wraps
 from flask import request, jsonify, session
 
-# ── MySQL Configuration (Aiven) ──────────────────────────────────────────
+# ── MySQL Configuration ──────────────────────────────────────────────────
 DB_CONFIG = {
     'host': os.environ.get('MYSQL_HOST', 'localhost'),
     'user': os.environ.get('MYSQL_USER', 'avnadmin'),
@@ -24,7 +21,6 @@ DB_CONFIG = {
 
 ROLES = ['super_admin', 'analyst', 'read_only']
 
-# ── Default Permissions ──────────────────────────────────────────────────
 PERMISSIONS = {
     'super_admin': {
         'view_incidents': True,
@@ -70,7 +66,6 @@ PERMISSIONS = {
 # ── Database Helpers ──────────────────────────────────────────────────────
 
 def get_db_connection():
-    """Get a MySQL connection from Aiven."""
     try:
         conn = pymysql.connect(**DB_CONFIG)
         return conn
@@ -79,11 +74,9 @@ def get_db_connection():
         return None
 
 def init_db():
-    """Initialize the users table if it doesn't exist."""
     conn = get_db_connection()
     if not conn:
         return
-    
     cursor = conn.cursor()
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -91,9 +84,6 @@ def init_db():
             username VARCHAR(50) UNIQUE NOT NULL,
             password VARCHAR(255) NOT NULL,
             role VARCHAR(20) DEFAULT 'read_only',
-            totp_secret VARCHAR(255) NULL,
-            mfa_enabled BOOLEAN DEFAULT FALSE,
-            backup_codes TEXT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             last_login TIMESTAMP NULL
         )
@@ -161,13 +151,9 @@ def get_user_by_username(username):
     conn = get_db_connection()
     if not conn:
         return None
-    
     try:
         cursor = conn.cursor(pymysql.cursors.DictCursor)
-        cursor.execute(
-            "SELECT * FROM users WHERE username = %s",
-            (username,)
-        )
+        cursor.execute("SELECT * FROM users WHERE username = %s", (username,))
         user = cursor.fetchone()
         conn.close()
         return user
@@ -179,7 +165,6 @@ def authenticate_user(username, password):
     user = get_user_by_username(username)
     if not user:
         return False, None
-    
     if _verify_password(password, user['password']):
         # Update last_login
         conn = get_db_connection()
@@ -191,20 +176,17 @@ def authenticate_user(username, password):
             )
             conn.commit()
             conn.close()
-        return True, user['role'], user['totp_secret'] is not None
-    return False, None, False
+        return True, user['role']
+    return False, None
 
 def get_user_role(username):
     user = get_user_by_username(username)
-    if user:
-        return user['role']
-    return 'read_only'
+    return user['role'] if user else 'read_only'
 
 def users_exist():
     conn = get_db_connection()
     if not conn:
         return False
-    
     try:
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM users")
@@ -219,7 +201,6 @@ def delete_user(username):
     conn = get_db_connection()
     if not conn:
         return False, "Database connection failed"
-    
     try:
         cursor = conn.cursor()
         cursor.execute("SELECT role FROM users WHERE username = %s", (username,))
@@ -227,7 +208,6 @@ def delete_user(username):
         if not result:
             conn.close()
             return False, "User not found"
-        
         role = result[0]
         if role == 'super_admin':
             cursor.execute(
@@ -238,7 +218,6 @@ def delete_user(username):
             if other_super_admins == 0:
                 conn.close()
                 return False, "Cannot delete the last super_admin"
-        
         cursor.execute("DELETE FROM users WHERE username = %s", (username,))
         conn.commit()
         conn.close()
@@ -250,11 +229,9 @@ def delete_user(username):
 def update_user_role(username, new_role):
     if new_role not in ROLES:
         return False, f"Invalid role. Must be one of: {', '.join(ROLES)}"
-    
     conn = get_db_connection()
     if not conn:
         return False, "Database connection failed"
-    
     try:
         cursor = conn.cursor()
         cursor.execute("SELECT role FROM users WHERE username = %s", (username,))
@@ -262,7 +239,6 @@ def update_user_role(username, new_role):
         if not result:
             conn.close()
             return False, "User not found"
-        
         current_role = result[0]
         if current_role == 'super_admin' and new_role != 'super_admin':
             cursor.execute(
@@ -273,7 +249,6 @@ def update_user_role(username, new_role):
             if other_super_admins == 0:
                 conn.close()
                 return False, "Cannot demote the last super_admin"
-        
         cursor.execute(
             "UPDATE users SET role = %s WHERE username = %s",
             (new_role, username)
@@ -289,7 +264,6 @@ def list_users():
     conn = get_db_connection()
     if not conn:
         return []
-    
     try:
         cursor = conn.cursor(pymysql.cursors.DictCursor)
         cursor.execute(
@@ -304,61 +278,7 @@ def list_users():
 
 def has_permission(username, permission):
     role = get_user_role(username)
-    if not role:
-        return False
     return PERMISSIONS.get(role, {}).get(permission, False)
-
-# ── MFA Helpers ──────────────────────────────────────────────────────────
-
-def generate_totp_secret():
-    return pyotp.random_base32()
-
-def generate_backup_codes():
-    return [secrets.token_hex(4) for _ in range(10)]
-
-def enable_mfa(username, secret, backup_codes):
-    conn = get_db_connection()
-    if not conn:
-        return False
-    
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            "UPDATE users SET totp_secret = %s, mfa_enabled = TRUE, backup_codes = %s WHERE username = %s",
-            (secret, json.dumps(backup_codes), username)
-        )
-        conn.commit()
-        conn.close()
-        return True
-    except Exception:
-        conn.close()
-        return False
-
-def verify_totp(secret, code):
-    if not secret:
-        return False
-    totp = pyotp.TOTP(secret)
-    return totp.verify(code)
-
-def verify_backup_code(username, code):
-    user = get_user_by_username(username)
-    if not user or not user['backup_codes']:
-        return False
-    
-    backup_codes = json.loads(user['backup_codes'])
-    if code in backup_codes:
-        backup_codes.remove(code)
-        conn = get_db_connection()
-        if conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                "UPDATE users SET backup_codes = %s WHERE username = %s",
-                (json.dumps(backup_codes), username)
-            )
-            conn.commit()
-            conn.close()
-        return True
-    return False
 
 def seed_admin_user():
     if not users_exist():
@@ -371,7 +291,7 @@ def seed_admin_user():
     else:
         print("[SEED] Users already exist. Skipping seed.")
 
-# ── Initialize Database on Import ────────────────────────────────────────
+# ── Initialize Database ──────────────────────────────────────────────────
 init_db()
 seed_admin_user()
 

@@ -97,114 +97,44 @@
             text-align: center;
             margin-top: 15px;
         }
-        .mfa-container {
-            display: none;
-        }
-        .mfa-container .backup-link {
-            color: #8899aa;
-            font-size: 12px;
-            cursor: pointer;
-            text-decoration: underline;
-            margin-top: 10px;
-            display: block;
-            text-align: center;
-        }
-        .mfa-container .backup-link:hover {
-            color: #00d4ff;
-        }
-        .qr-container {
-            text-align: center;
-            margin: 15px 0;
-        }
-        .qr-container img {
-            background: white;
-            padding: 10px;
-            border-radius: 8px;
-        }
-        .backup-codes {
-            background: #0a0e17;
-            padding: 15px;
-            border-radius: 6px;
-            margin: 10px 0;
-            font-family: monospace;
-            font-size: 14px;
-            color: #00ff88;
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 5px;
-        }
-        .backup-codes span {
-            padding: 4px 8px;
-        }
-        .warning {
-            color: #ffaa00;
-            font-size: 12px;
-            margin-top: 8px;
-        }
     </style>
 </head>
 <body>
-    <div class="login-container" id="loginContainer">
+    <div class="login-container">
         <div class="logo">🛡️</div>
         <h1>AgentGate</h1>
-        <p class="subtitle" id="subtitle">Sign in to access the dashboard</p>
+        <p class="subtitle">Sign in to access the dashboard</p>
 
         <div id="errorMsg" class="error"></div>
 
-        <!-- Login Form -->
-        <div id="loginForm">
-            <label for="username">Username</label>
-            <input type="text" id="username" placeholder="Enter username">
+        <label for="username">Username</label>
+        <input type="text" id="username" placeholder="Enter username">
 
-            <label for="password">Password</label>
-            <input type="password" id="password" placeholder="Enter password">
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="Enter password">
 
-            <button onclick="login()">Sign In</button>
-        </div>
+        <button onclick="login()">Sign In</button>
 
-        <!-- MFA Form -->
-        <div id="mfaForm" class="mfa-container">
-            <label for="mfaCode">6-digit Authenticator Code</label>
-            <input type="text" id="mfaCode" placeholder="Enter 6-digit code" maxlength="6">
-
-            <button onclick="verifyMFA()">Verify</button>
-            <span class="backup-link" onclick="showBackupInput()">Use a backup code instead</span>
-        </div>
-
-        <!-- Backup Code Form -->
-        <div id="backupForm" class="mfa-container">
-            <label for="backupCode">Backup Code</label>
-            <input type="text" id="backupCode" placeholder="Enter backup code">
-
-            <button onclick="verifyBackup()">Verify Backup Code</button>
-            <span class="backup-link" onclick="showMFAInput()">Use authenticator app instead</span>
-        </div>
-
-        <!-- MFA Setup -->
-        <div id="mfaSetup" class="mfa-container">
-            <p style="color:#8899aa;margin-bottom:15px;">Scan this QR code with Google Authenticator or Microsoft Authenticator.</p>
-            <div class="qr-container" id="qrContainer">
-                <img id="qrImage" src="" alt="QR Code" style="display:none;">
-            </div>
-            <p style="color:#8899aa;font-size:13px;margin:10px 0;">Or enter this secret manually:</p>
-            <code id="secretDisplay" style="background:#0a0e17;padding:8px;border-radius:4px;display:block;text-align:center;font-size:14px;color:#00d4ff;"></code>
-            <div class="backup-codes" id="backupCodesDisplay"></div>
-            <p class="warning">⚠️ Save these backup codes in a safe place. You'll need them if you lose your phone.</p>
-            <label for="setupCode">Enter 6-digit code from authenticator</label>
-            <input type="text" id="setupCode" placeholder="Enter 6-digit code" maxlength="6">
-            <button onclick="verifySetup()">Enable MFA</button>
-        </div>
-
-        <div class="info" id="infoText">
+        <div class="info">
             Contact your system administrator for access.
         </div>
     </div>
 
     <script>
         const API_URL = window.location.origin;
-        let currentUsername = '';
 
-        // ── Login ────────────────────────────────────────────────────────────
+        async function checkAuth() {
+            try {
+                const response = await fetch(`${API_URL}/api/check_auth`, {
+                    credentials: 'include'
+                });
+                const data = await response.json();
+                if (data.authenticated) {
+                    window.location.href = '/pages/dashboard.html';
+                }
+            } catch (e) {}
+        }
+
         async function login() {
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
@@ -217,8 +147,6 @@
                 return;
             }
 
-            currentUsername = username;
-
             try {
                 const response = await fetch(`${API_URL}/api/login`, {
                     method: 'POST',
@@ -227,23 +155,6 @@
                     body: JSON.stringify({ username, password })
                 });
                 const data = await response.json();
-
-                if (data.requires_mfa) {
-                    document.getElementById('loginForm').style.display = 'none';
-                    document.getElementById('mfaForm').style.display = 'block';
-                    document.getElementById('subtitle').textContent = 'Enter your authenticator code';
-                    document.getElementById('infoText').style.display = 'none';
-                    return;
-                }
-
-                if (data.requires_mfa_setup) {
-                    document.getElementById('loginForm').style.display = 'none';
-                    document.getElementById('subtitle').textContent = 'Set up multi-factor authentication';
-                    document.getElementById('infoText').style.display = 'none';
-                    loadMFASetup();
-                    return;
-                }
-
                 if (data.success) {
                     window.location.href = '/pages/dashboard.html';
                 } else {
@@ -256,188 +167,12 @@
             }
         }
 
-        // ── Load MFA Setup ──────────────────────────────────────────────────
-        async function loadMFASetup() {
-            try {
-                const response = await fetch(`${API_URL}/api/mfa/setup`, {
-                    credentials: 'include'
-                });
-                const data = await response.json();
-
-                if (data.error) {
-                    document.getElementById('errorMsg').textContent = data.error;
-                    document.getElementById('errorMsg').style.display = 'block';
-                    return;
-                }
-
-                document.getElementById('mfaSetup').style.display = 'block';
-
-                // Show QR code
-                const qrImg = document.getElementById('qrImage');
-                qrImg.src = data.qr_uri;
-                qrImg.style.display = 'block';
-
-                // Show secret
-                document.getElementById('secretDisplay').textContent = data.secret;
-
-                // Show backup codes
-                const codesContainer = document.getElementById('backupCodesDisplay');
-                codesContainer.innerHTML = '';
-                data.backup_codes.forEach(code => {
-                    const span = document.createElement('span');
-                    span.textContent = code;
-                    codesContainer.appendChild(span);
-                });
-
-                document.getElementById('subtitle').textContent = 'Scan QR code with your authenticator app';
-
-            } catch (error) {
-                document.getElementById('errorMsg').textContent = 'Error loading MFA setup: ' + error.message;
-                document.getElementById('errorMsg').style.display = 'block';
-            }
-        }
-
-        // ── Verify MFA Setup ──────────────────────────────────────────────
-        async function verifySetup() {
-            const code = document.getElementById('setupCode').value.trim();
-            const errorMsg = document.getElementById('errorMsg');
-            errorMsg.style.display = 'none';
-
-            if (!code || code.length !== 6) {
-                errorMsg.textContent = 'Please enter a valid 6-digit code';
-                errorMsg.style.display = 'block';
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/api/mfa/verify`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ code })
-                });
-                const data = await response.json();
-
-                if (data.success) {
-                    window.location.href = '/pages/dashboard.html';
-                } else {
-                    errorMsg.textContent = data.error || 'Invalid code';
-                    errorMsg.style.display = 'block';
-                }
-            } catch (error) {
-                errorMsg.textContent = 'Network error: ' + error.message;
-                errorMsg.style.display = 'block';
-            }
-        }
-
-        // ── Verify MFA Login ──────────────────────────────────────────────
-        async function verifyMFA() {
-            const code = document.getElementById('mfaCode').value.trim();
-            const errorMsg = document.getElementById('errorMsg');
-            errorMsg.style.display = 'none';
-
-            if (!code || code.length !== 6) {
-                errorMsg.textContent = 'Please enter a valid 6-digit code';
-                errorMsg.style.display = 'block';
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/api/mfa/verify`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ code })
-                });
-                const data = await response.json();
-
-                if (data.success) {
-                    window.location.href = '/pages/dashboard.html';
-                } else {
-                    errorMsg.textContent = data.error || 'Invalid code';
-                    errorMsg.style.display = 'block';
-                }
-            } catch (error) {
-                errorMsg.textContent = 'Network error: ' + error.message;
-                errorMsg.style.display = 'block';
-            }
-        }
-
-        // ── Verify Backup Code ─────────────────────────────────────────────
-        async function verifyBackup() {
-            const code = document.getElementById('backupCode').value.trim();
-            const errorMsg = document.getElementById('errorMsg');
-            errorMsg.style.display = 'none';
-
-            if (!code) {
-                errorMsg.textContent = 'Please enter a backup code';
-                errorMsg.style.display = 'block';
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/api/mfa/verify`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ code, use_backup: true })
-                });
-                const data = await response.json();
-
-                if (data.success) {
-                    window.location.href = '/pages/dashboard.html';
-                } else {
-                    errorMsg.textContent = data.error || 'Invalid backup code';
-                    errorMsg.style.display = 'block';
-                }
-            } catch (error) {
-                errorMsg.textContent = 'Network error: ' + error.message;
-                errorMsg.style.display = 'block';
-            }
-        }
-
-        // ── Toggle MFA/Backup Forms ────────────────────────────────────────
-        function showBackupInput() {
-            document.getElementById('mfaForm').style.display = 'none';
-            document.getElementById('backupForm').style.display = 'block';
-            document.getElementById('subtitle').textContent = 'Enter your backup code';
-        }
-
-        function showMFAInput() {
-            document.getElementById('backupForm').style.display = 'none';
-            document.getElementById('mfaForm').style.display = 'block';
-            document.getElementById('subtitle').textContent = 'Enter your authenticator code';
-        }
-
-        // ── Enter key support ──────────────────────────────────────────────
         document.getElementById('password').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') login();
         });
         document.getElementById('username').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') login();
         });
-        document.getElementById('mfaCode').addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') verifyMFA();
-        });
-        document.getElementById('setupCode').addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') verifySetup();
-        });
-        document.getElementById('backupCode').addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') verifyBackup();
-        });
-
-        // ── Check if already logged in ──────────────────────────────────────
-        async function checkAuth() {
-            try {
-                const response = await fetch(`${API_URL}/api/check_auth`, {
-                    credentials: 'include'
-                });
-                const data = await response.json();
-                if (data.authenticated) {
-                    window.location.href = '/pages/dashboard.html';
-                }
-            } catch (e) {}
-        }
 
         checkAuth();
     </script>

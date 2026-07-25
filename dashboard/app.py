@@ -1,5 +1,5 @@
 """
-AgentGate — Backend API Server (Security Hardened + RBAC + MFA)
+AgentGate — Backend API Server (Aiven MySQL — No MFA)
 """
 
 import os
@@ -30,8 +30,7 @@ from auth import (
     authenticate_user, login_required, permission_required, role_required,
     api_key_required, create_user, delete_user, update_user_role, list_users,
     get_user_role, get_user_by_username, users_exist, validate_password,
-    PERMISSIONS, verify_totp, verify_backup_code, generate_totp_secret,
-    generate_backup_codes, enable_mfa
+    PERMISSIONS
 )
 
 # ── Logger ──────────────────────────────────────────────────────────────
@@ -100,102 +99,19 @@ def login():
     if not username or not password:
         return jsonify({'error': 'Username and password required'}), 400
     
-    user = get_user_by_username(username)
-    if not user:
-        return jsonify({'error': 'Invalid credentials'}), 401
-    
-    # Verify password
-    from auth import _verify_password
-    if not _verify_password(password, user['password']):
-        return jsonify({'error': 'Invalid credentials'}), 401
-    
-    # Store session
-    session['username'] = username
-    
-    # Check if MFA is enabled
-    if user.get('mfa_enabled'):
-        session['mfa_required'] = True
-        session['logged_in'] = False
-        return jsonify({
-            'requires_mfa': True,
-            'message': 'MFA required'
-        })
-    else:
-        # MFA setup required
-        session['mfa_setup_required'] = True
-        session['logged_in'] = False
-        return jsonify({
-            'requires_mfa_setup': True,
-            'message': 'MFA setup required'
-        })
-
-@app.route('/api/mfa/setup', methods=['GET'])
-def mfa_setup():
-    username = session.get('username')
-    if not username:
-        return jsonify({'error': 'Session expired'}), 401
-    
-    user = get_user_by_username(username)
-    if user.get('mfa_enabled'):
-        return jsonify({'error': 'MFA already enabled'}), 400
-    
-    secret = generate_totp_secret()
-    backup_codes = generate_backup_codes()
-    
-    import pyotp
-    totp = pyotp.TOTP(secret)
-    uri = totp.provisioning_uri(username, issuer_name='AgentGate')
-    
-    session['mfa_secret'] = secret
-    session['backup_codes'] = backup_codes
-    
-    return jsonify({
-        'secret': secret,
-        'qr_uri': uri,
-        'backup_codes': backup_codes
-    })
-
-@app.route('/api/mfa/verify', methods=['POST'])
-def mfa_verify():
-    username = session.get('username')
-    if not username:
-        return jsonify({'error': 'Session expired'}), 401
-    
-    data = request.get_json()
-    code = data.get('code')
-    use_backup = data.get('use_backup', False)
-    
-    user = get_user_by_username(username)
-    
-    if use_backup:
-        if verify_backup_code(username, code):
-            session['mfa_verified'] = True
-            session['logged_in'] = True
-            session['role'] = user['role']
-            return jsonify({'success': True, 'message': 'Login successful'})
-        return jsonify({'error': 'Invalid backup code'}), 401
-    
-    # Check if this is setup or login
-    if session.get('mfa_setup_required'):
-        secret = session.get('mfa_secret')
-        if verify_totp(secret, code):
-            backup_codes = session.get('backup_codes')
-            enable_mfa(username, secret, backup_codes)
-            session['mfa_setup_required'] = False
-            session['mfa_verified'] = True
-            session['logged_in'] = True
-            session['role'] = user['role']
-            return jsonify({'success': True, 'message': 'MFA enabled'})
-        return jsonify({'error': 'Invalid code'}), 401
-    
-    # Login flow
-    if verify_totp(user['totp_secret'], code):
-        session['mfa_verified'] = True
+    success, role = authenticate_user(username, password)
+    if success:
+        session.clear()
         session['logged_in'] = True
-        session['role'] = user['role']
-        return jsonify({'success': True, 'message': 'Login successful'})
+        session['username'] = username
+        session['role'] = role
+        return jsonify({
+            'success': True,
+            'message': 'Login successful',
+            'role': role
+        })
     
-    return jsonify({'error': 'Invalid code'}), 401
+    return jsonify({'error': 'Invalid credentials'}), 401
 
 @app.route('/api/logout', methods=['POST'])
 def logout():
