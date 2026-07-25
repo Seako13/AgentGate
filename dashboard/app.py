@@ -588,6 +588,72 @@ def deny_action(approval_id):
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
 
+# ── MFA Routes ──────────────────────────────────────────────────────────
+
+@app.route('/api/mfa/setup', methods=['GET'])
+@login_required
+def mfa_setup():
+    username = session.get('username')
+    user = get_user_by_username(username)
+    
+    if user.get('mfa_enabled'):
+        return jsonify({'error': 'MFA already enabled'}), 400
+    
+    secret = generate_totp_secret()
+    backup_codes = generate_backup_codes()
+    
+    totp = pyotp.TOTP(secret)
+    uri = totp.provisioning_uri(username, issuer_name='AgentGate')
+    
+    session['mfa_secret'] = secret
+    session['backup_codes'] = backup_codes
+    
+    return jsonify({
+        'secret': secret,
+        'qr_uri': uri,
+        'backup_codes': backup_codes
+    })
+
+@app.route('/api/mfa/verify', methods=['POST'])
+def mfa_verify():
+    username = session.get('username')
+    if not username:
+        return jsonify({'error': 'Session expired'}), 401
+    
+    code = request.json.get('code')
+    use_backup = request.json.get('use_backup', False)
+    
+    user = get_user_by_username(username)
+    
+    if use_backup:
+        if verify_backup_code(username, code):
+            session['mfa_verified'] = True
+            session['logged_in'] = True
+            return jsonify({'success': True})
+        return jsonify({'error': 'Invalid backup code'}), 401
+    
+    # Check if this is setup or login
+    if session.get('mfa_setup_required'):
+        secret = session.get('mfa_secret')
+        if verify_totp(secret, code):
+            backup_codes = session.get('backup_codes')
+            enable_mfa(username, secret, backup_codes)
+            session['mfa_setup_required'] = False
+            session['mfa_verified'] = True
+            session['logged_in'] = True
+            session['role'] = get_user_role(username)
+            return jsonify({'success': True, 'message': 'MFA enabled'})
+        return jsonify({'error': 'Invalid code'}), 401
+    
+    # Login flow
+    if verify_totp(user['totp_secret'], code):
+        session['mfa_verified'] = True
+        session['logged_in'] = True
+        session['role'] = get_user_role(username)
+        return jsonify({'success': True})
+    
+    return jsonify({'error': 'Invalid code'}), 401
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))

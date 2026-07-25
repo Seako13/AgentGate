@@ -9,3 +9,6 @@ eventlet==0.35.0
 python-engineio==4.8.0
 python-socketio==5.11.0
 bcrypt==4.2.0
+pymysql
+pyotp
+bcrypt

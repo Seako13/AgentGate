@@ -1,18 +1,27 @@
 """
-AgentGate — Authentication & Authorization Module
-RBAC with Super Admin, Analyst, and Read-Only roles.
+AgentGate — Authentication Module (Aiven MySQL + Mandatory MFA)
 """
 
 import os
 import re
-import json
 import bcrypt
+import pymysql
+import pyotp
+import secrets
+import json
 from datetime import datetime
 from functools import wraps
 from flask import request, jsonify, session
 
-# ── Credential Store ──────────────────────────────────────────────────────
-USERS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data', 'users.json')
+# ── MySQL Configuration (Aiven) ──────────────────────────────────────────
+DB_CONFIG = {
+    'host': os.environ.get('MYSQL_HOST', 'localhost'),
+    'user': os.environ.get('MYSQL_USER', 'avnadmin'),
+    'password': os.environ.get('MYSQL_PASSWORD', ''),
+    'database': os.environ.get('MYSQL_DATABASE', 'agentgate'),
+    'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+}
+
 ROLES = ['super_admin', 'analyst', 'read_only']
 
 # ── Default Permissions ──────────────────────────────────────────────────
@@ -58,25 +67,42 @@ PERMISSIONS = {
     }
 }
 
-def _ensure_data_dir():
-    data_dir = os.path.dirname(USERS_FILE)
-    if not os.path.exists(data_dir):
-        os.makedirs(data_dir)
+# ── Database Helpers ──────────────────────────────────────────────────────
 
-def _load_users():
-    _ensure_data_dir()
-    if os.path.exists(USERS_FILE):
-        try:
-            with open(USERS_FILE, 'r') as f:
-                return json.load(f)
-        except (json.JSONDecodeError, IOError):
-            return {}
-    return {}
+def get_db_connection():
+    """Get a MySQL connection from Aiven."""
+    try:
+        conn = pymysql.connect(**DB_CONFIG)
+        return conn
+    except Exception as e:
+        print(f"[DB] Connection error: {e}")
+        return None
 
-def _save_users(users):
-    _ensure_data_dir()
-    with open(USERS_FILE, 'w') as f:
-        json.dump(users, f, indent=2)
+def init_db():
+    """Initialize the users table if it doesn't exist."""
+    conn = get_db_connection()
+    if not conn:
+        return
+    
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            username VARCHAR(50) UNIQUE NOT NULL,
+            password VARCHAR(255) NOT NULL,
+            role VARCHAR(20) DEFAULT 'read_only',
+            totp_secret VARCHAR(255) NULL,
+            mfa_enabled BOOLEAN DEFAULT FALSE,
+            backup_codes TEXT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_login TIMESTAMP NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+    print("[DB] Aiven MySQL table initialized.")
+
+# ── Password Helpers ──────────────────────────────────────────────────────
 
 def _hash_password(password):
     salt = bcrypt.gensalt()
@@ -104,93 +130,250 @@ def validate_password(password):
 # ── User Management ──────────────────────────────────────────────────────
 
 def create_user(username, password, role='analyst'):
-    """Create a new user."""
     if role not in ROLES:
         return False, f"Invalid role. Must be one of: {', '.join(ROLES)}"
-    
-    users = _load_users()
-    if username in users:
-        return False, "Username already exists"
     
     valid, msg = validate_password(password)
     if not valid:
         return False, msg
     
-    users[username] = {
-        'password': _hash_password(password),
-        'role': role,
-        'created_at': datetime.now().isoformat(),
-        'last_login': None
-    }
-    _save_users(users)
-    return True, f"User {username} created with role {role}"
+    conn = get_db_connection()
+    if not conn:
+        return False, "Database connection failed"
+    
+    try:
+        cursor = conn.cursor()
+        hashed = _hash_password(password)
+        cursor.execute(
+            "INSERT INTO users (username, password, role) VALUES (%s, %s, %s)",
+            (username, hashed, role)
+        )
+        conn.commit()
+        conn.close()
+        return True, f"User {username} created with role {role}"
+    except Exception as e:
+        conn.close()
+        if 'Duplicate entry' in str(e):
+            return False, "Username already exists"
+        return False, f"Database error: {e}"
+
+def get_user_by_username(username):
+    conn = get_db_connection()
+    if not conn:
+        return None
+    
+    try:
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        cursor.execute(
+            "SELECT * FROM users WHERE username = %s",
+            (username,)
+        )
+        user = cursor.fetchone()
+        conn.close()
+        return user
+    except Exception:
+        conn.close()
+        return None
 
 def authenticate_user(username, password):
-    """Authenticate a user and return (success, role)."""
-    users = _load_users()
-    if username not in users:
+    user = get_user_by_username(username)
+    if not user:
         return False, None
-    if _verify_password(password, users[username]['password']):
-        users[username]['last_login'] = datetime.now().isoformat()
-        _save_users(users)
-        role = users[username].get('role', 'read_only')
-        return True, role
-    return False, None
+    
+    if _verify_password(password, user['password']):
+        # Update last_login
+        conn = get_db_connection()
+        if conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE users SET last_login = NOW() WHERE username = %s",
+                (username,)
+            )
+            conn.commit()
+            conn.close()
+        return True, user['role'], user['totp_secret'] is not None
+    return False, None, False
 
 def get_user_role(username):
-    """Get a user's role from the database."""
-    users = _load_users()
-    if username in users:
-        return users[username].get('role', 'read_only')
-    return 'read_only'  # Default if user not found
-
-def user_exists(username):
-    users = _load_users()
-    return username in users
+    user = get_user_by_username(username)
+    if user:
+        return user['role']
+    return 'read_only'
 
 def users_exist():
-    users = _load_users()
-    return len(users) > 0
+    conn = get_db_connection()
+    if not conn:
+        return False
+    
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM users")
+        count = cursor.fetchone()[0]
+        conn.close()
+        return count > 0
+    except Exception:
+        conn.close()
+        return False
 
 def delete_user(username):
-    users = _load_users()
-    if username not in users:
-        return False, "User not found"
+    conn = get_db_connection()
+    if not conn:
+        return False, "Database connection failed"
     
-    super_admins = [u for u, data in users.items() if data.get('role') == 'super_admin']
-    if users[username].get('role') == 'super_admin' and len(super_admins) <= 1:
-        return False, "Cannot delete the last super_admin"
-    
-    del users[username]
-    _save_users(users)
-    return True, f"User {username} deleted"
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT role FROM users WHERE username = %s", (username,))
+        result = cursor.fetchone()
+        if not result:
+            conn.close()
+            return False, "User not found"
+        
+        role = result[0]
+        if role == 'super_admin':
+            cursor.execute(
+                "SELECT COUNT(*) FROM users WHERE role = 'super_admin' AND username != %s",
+                (username,)
+            )
+            other_super_admins = cursor.fetchone()[0]
+            if other_super_admins == 0:
+                conn.close()
+                return False, "Cannot delete the last super_admin"
+        
+        cursor.execute("DELETE FROM users WHERE username = %s", (username,))
+        conn.commit()
+        conn.close()
+        return True, f"User {username} deleted"
+    except Exception as e:
+        conn.close()
+        return False, f"Database error: {e}"
 
 def update_user_role(username, new_role):
     if new_role not in ROLES:
         return False, f"Invalid role. Must be one of: {', '.join(ROLES)}"
     
-    users = _load_users()
-    if username not in users:
-        return False, "User not found"
+    conn = get_db_connection()
+    if not conn:
+        return False, "Database connection failed"
     
-    if users[username].get('role') == 'super_admin' and new_role != 'super_admin':
-        super_admins = [u for u, data in users.items() if data.get('role') == 'super_admin']
-        if len(super_admins) <= 1:
-            return False, "Cannot demote the last super_admin"
-    
-    users[username]['role'] = new_role
-    _save_users(users)
-    return True, f"User {username} role updated to {new_role}"
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT role FROM users WHERE username = %s", (username,))
+        result = cursor.fetchone()
+        if not result:
+            conn.close()
+            return False, "User not found"
+        
+        current_role = result[0]
+        if current_role == 'super_admin' and new_role != 'super_admin':
+            cursor.execute(
+                "SELECT COUNT(*) FROM users WHERE role = 'super_admin' AND username != %s",
+                (username,)
+            )
+            other_super_admins = cursor.fetchone()[0]
+            if other_super_admins == 0:
+                conn.close()
+                return False, "Cannot demote the last super_admin"
+        
+        cursor.execute(
+            "UPDATE users SET role = %s WHERE username = %s",
+            (new_role, username)
+        )
+        conn.commit()
+        conn.close()
+        return True, f"User {username} role updated to {new_role}"
+    except Exception as e:
+        conn.close()
+        return False, f"Database error: {e}"
 
 def list_users():
-    users = _load_users()
-    return [{'username': u, 'role': data.get('role'), 'created_at': data.get('created_at'), 'last_login': data.get('last_login')} for u, data in users.items()]
+    conn = get_db_connection()
+    if not conn:
+        return []
+    
+    try:
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        cursor.execute(
+            "SELECT username, role, created_at, last_login FROM users ORDER BY created_at DESC"
+        )
+        results = cursor.fetchall()
+        conn.close()
+        return results
+    except Exception:
+        conn.close()
+        return []
 
 def has_permission(username, permission):
     role = get_user_role(username)
     if not role:
         return False
     return PERMISSIONS.get(role, {}).get(permission, False)
+
+# ── MFA Helpers ──────────────────────────────────────────────────────────
+
+def generate_totp_secret():
+    return pyotp.random_base32()
+
+def generate_backup_codes():
+    return [secrets.token_hex(4) for _ in range(10)]
+
+def enable_mfa(username, secret, backup_codes):
+    conn = get_db_connection()
+    if not conn:
+        return False
+    
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE users SET totp_secret = %s, mfa_enabled = TRUE, backup_codes = %s WHERE username = %s",
+            (secret, json.dumps(backup_codes), username)
+        )
+        conn.commit()
+        conn.close()
+        return True
+    except Exception:
+        conn.close()
+        return False
+
+def verify_totp(secret, code):
+    if not secret:
+        return False
+    totp = pyotp.TOTP(secret)
+    return totp.verify(code)
+
+def verify_backup_code(username, code):
+    user = get_user_by_username(username)
+    if not user or not user['backup_codes']:
+        return False
+    
+    backup_codes = json.loads(user['backup_codes'])
+    if code in backup_codes:
+        backup_codes.remove(code)
+        conn = get_db_connection()
+        if conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE users SET backup_codes = %s WHERE username = %s",
+                (json.dumps(backup_codes), username)
+            )
+            conn.commit()
+            conn.close()
+        return True
+    return False
+
+def seed_admin_user():
+    if not users_exist():
+        print("[SEED] No users found. Creating admin user...")
+        success, msg = create_user('admin', 'Admin123!@#', 'super_admin')
+        if success:
+            print("[SEED] Admin user created successfully")
+        else:
+            print(f"[SEED] Failed to create admin: {msg}")
+    else:
+        print("[SEED] Users already exist. Skipping seed.")
+
+# ── Initialize Database on Import ────────────────────────────────────────
+init_db()
+seed_admin_user()
 
 # ── Decorators ────────────────────────────────────────────────────────────
 
@@ -203,45 +386,35 @@ def login_required(f):
     return decorated_function
 
 def role_required(allowed_roles):
-    """Decorator to require a specific role — checks database directly."""
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
             if not session.get('logged_in'):
                 return jsonify({'error': 'Authentication required'}), 401
-            
             username = session.get('username')
             if not username:
                 return jsonify({'error': 'Session expired'}), 401
-            
             role = get_user_role(username)
-            
             if role not in allowed_roles:
                 return jsonify({'error': f'Role {role} not authorized. Required: {allowed_roles}'}), 403
-            
             return f(*args, **kwargs)
         return decorated_function
     return decorator
 
 def permission_required(permission):
-    """Decorator to require a specific permission — checks database directly."""
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
             if not session.get('logged_in'):
                 return jsonify({'error': 'Authentication required'}), 401
-            
             username = session.get('username')
             if not username:
                 return jsonify({'error': 'Session expired'}), 401
-            
             role = get_user_role(username)
             if not role:
                 return jsonify({'error': 'User role not found'}), 403
-            
             if not PERMISSIONS.get(role, {}).get(permission, False):
                 return jsonify({'error': f'Permission {permission} denied for role {role}'}), 403
-            
             return f(*args, **kwargs)
         return decorated_function
     return decorator
