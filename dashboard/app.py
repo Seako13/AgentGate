@@ -1,5 +1,5 @@
 """
-AgentGate — Backend API Server (Security Hardened + RBAC)
+AgentGate — Backend API Server (Security Hardened + RBAC + MFA)
 """
 
 import os
@@ -29,7 +29,9 @@ CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=
 from auth import (
     authenticate_user, login_required, permission_required, role_required,
     api_key_required, create_user, delete_user, update_user_role, list_users,
-    get_user_role, users_exist, validate_password, PERMISSIONS
+    get_user_role, get_user_by_username, users_exist, validate_password,
+    PERMISSIONS, verify_totp, verify_backup_code, generate_totp_secret,
+    generate_backup_codes, enable_mfa
 )
 
 # ── Logger ──────────────────────────────────────────────────────────────
@@ -98,55 +100,114 @@ def login():
     if not username or not password:
         return jsonify({'error': 'Username and password required'}), 400
     
-    # Hardcoded admin credentials for testing
-    if username == 'admin' and password == 'Admin123!@#':
-        session.clear()
-        session['logged_in'] = True
-        session['username'] = 'admin'
-        session['role'] = 'super_admin'
-        session.permanent = True
-        return jsonify({
-            'success': True,
-            'message': 'Login successful',
-            'role': 'super_admin',
-            'username': 'admin'
-        })
+    user = get_user_by_username(username)
+    if not user:
+        return jsonify({'error': 'Invalid credentials'}), 401
     
-    # For other users, try the JSON file
-    success, role = authenticate_user(username, password)
-    if success:
-        session.clear()
-        session['logged_in'] = True
-        session['username'] = username
-        session['role'] = role
-        session.permanent = True
-        return jsonify({
-            'success': True,
-            'message': 'Login successful',
-            'role': role,
-            'username': username
-        })
+    # Verify password
+    from auth import _verify_password
+    if not _verify_password(password, user['password']):
+        return jsonify({'error': 'Invalid credentials'}), 401
     
-    return jsonify({'error': 'Invalid credentials'}), 401
+    # Store session
+    session['username'] = username
+    
+    # Check if MFA is enabled
+    if user.get('mfa_enabled'):
+        session['mfa_required'] = True
+        session['logged_in'] = False
+        return jsonify({
+            'requires_mfa': True,
+            'message': 'MFA required'
+        })
+    else:
+        # MFA setup required
+        session['mfa_setup_required'] = True
+        session['logged_in'] = False
+        return jsonify({
+            'requires_mfa_setup': True,
+            'message': 'MFA setup required'
+        })
+
+@app.route('/api/mfa/setup', methods=['GET'])
+def mfa_setup():
+    username = session.get('username')
+    if not username:
+        return jsonify({'error': 'Session expired'}), 401
+    
+    user = get_user_by_username(username)
+    if user.get('mfa_enabled'):
+        return jsonify({'error': 'MFA already enabled'}), 400
+    
+    secret = generate_totp_secret()
+    backup_codes = generate_backup_codes()
+    
+    import pyotp
+    totp = pyotp.TOTP(secret)
+    uri = totp.provisioning_uri(username, issuer_name='AgentGate')
+    
+    session['mfa_secret'] = secret
+    session['backup_codes'] = backup_codes
+    
+    return jsonify({
+        'secret': secret,
+        'qr_uri': uri,
+        'backup_codes': backup_codes
+    })
+
+@app.route('/api/mfa/verify', methods=['POST'])
+def mfa_verify():
+    username = session.get('username')
+    if not username:
+        return jsonify({'error': 'Session expired'}), 401
+    
+    data = request.get_json()
+    code = data.get('code')
+    use_backup = data.get('use_backup', False)
+    
+    user = get_user_by_username(username)
+    
+    if use_backup:
+        if verify_backup_code(username, code):
+            session['mfa_verified'] = True
+            session['logged_in'] = True
+            session['role'] = user['role']
+            return jsonify({'success': True, 'message': 'Login successful'})
+        return jsonify({'error': 'Invalid backup code'}), 401
+    
+    # Check if this is setup or login
+    if session.get('mfa_setup_required'):
+        secret = session.get('mfa_secret')
+        if verify_totp(secret, code):
+            backup_codes = session.get('backup_codes')
+            enable_mfa(username, secret, backup_codes)
+            session['mfa_setup_required'] = False
+            session['mfa_verified'] = True
+            session['logged_in'] = True
+            session['role'] = user['role']
+            return jsonify({'success': True, 'message': 'MFA enabled'})
+        return jsonify({'error': 'Invalid code'}), 401
+    
+    # Login flow
+    if verify_totp(user['totp_secret'], code):
+        session['mfa_verified'] = True
+        session['logged_in'] = True
+        session['role'] = user['role']
+        return jsonify({'success': True, 'message': 'Login successful'})
+    
+    return jsonify({'error': 'Invalid code'}), 401
 
 @app.route('/api/logout', methods=['POST'])
 def logout():
     session.clear()
     return jsonify({'success': True})
 
-
 @app.route('/api/check_auth', methods=['GET'])
 def check_auth():
     if session.get('logged_in'):
         username = session.get('username')
         role = session.get('role')
-        
-        if not role:
-            role = 'read_only'
-            session['role'] = role
-        
         permissions = PERMISSIONS.get(role, {})
-        
         return jsonify({
             'authenticated': True,
             'username': username,
@@ -162,12 +223,6 @@ def get_current_user():
     
     username = session.get('username')
     role = session.get('role')
-    
-    # If role is missing in session, default to read_only
-    if not role:
-        role = 'read_only'
-        session['role'] = role
-    
     permissions = PERMISSIONS.get(role, {})
     
     return jsonify({
@@ -176,39 +231,17 @@ def get_current_user():
         'permissions': permissions
     })
 
-# ── Force Fix Admin ──────────────────────────────────────────────────────
-
-@app.route('/api/force_fix_admin', methods=['POST'])
-def force_fix_admin():
-    """Force set admin as super_admin — no auth required for this one."""
-    from auth import update_user_role, users_exist, create_user
-    
-    if not users_exist():
-        success, msg = create_user('admin', 'Admin123!@#', 'super_admin')
-        if success:
-            return jsonify({'success': True, 'message': 'Admin user created', 'username': 'admin'})
-        return jsonify({'error': msg}), 400
-    
-    success, msg = update_user_role('admin', 'super_admin')
-    if success:
-        return jsonify({'success': True, 'message': msg})
-    return jsonify({'error': msg}), 400
-
 
 # ── User Management Routes ──────────────────────────────────────────────
-
-# ── User Management Routes (NO ROLE CHECK — TEMPORARY) ──────────────
 
 @app.route('/api/users', methods=['GET'])
 @login_required
 def list_users_route():
-    """List all users — no role check (temporary)."""
     return jsonify({'users': list_users()})
 
 @app.route('/api/users', methods=['POST'])
 @login_required
 def create_user_route():
-    """Create a new user — no role check (temporary)."""
     data = request.get_json()
     username = data.get('username')
     password = data.get('password')
@@ -225,7 +258,6 @@ def create_user_route():
 @app.route('/api/users/<username>', methods=['DELETE'])
 @login_required
 def delete_user_route(username):
-    """Delete a user — no role check (temporary)."""
     success, msg = delete_user(username)
     if success:
         return jsonify({'success': True, 'message': msg})
@@ -234,7 +266,6 @@ def delete_user_route(username):
 @app.route('/api/users/<username>/role', methods=['PUT'])
 @login_required
 def update_user_role_route(username):
-    """Update a user's role — no role check (temporary)."""
     data = request.get_json()
     new_role = data.get('role')
     if not new_role:
@@ -243,6 +274,8 @@ def update_user_role_route(username):
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
+
+
 # ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
@@ -254,7 +287,6 @@ def stats():
         'incident_history': incident_history[-50:],
         'feedback': feedback_stats
     })
-
 
 @app.route('/api/retrain', methods=['POST'])
 @login_required
@@ -272,7 +304,6 @@ def force_retrain():
     except Exception as e:
         logger.error(f"Error in force_retrain: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
-
 
 @app.route('/api/process_log', methods=['POST'])
 @login_required
@@ -548,7 +579,6 @@ def approve_action():
 
 @app.route('/api/pending_approvals', methods=['GET'])
 @login_required
-@permission_required('view_incidents')
 def get_pending_approvals():
     try:
         pending = []
@@ -587,72 +617,6 @@ def deny_action(approval_id):
     except Exception as e:
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
-
-# ── MFA Routes ──────────────────────────────────────────────────────────
-
-@app.route('/api/mfa/setup', methods=['GET'])
-@login_required
-def mfa_setup():
-    username = session.get('username')
-    user = get_user_by_username(username)
-    
-    if user.get('mfa_enabled'):
-        return jsonify({'error': 'MFA already enabled'}), 400
-    
-    secret = generate_totp_secret()
-    backup_codes = generate_backup_codes()
-    
-    totp = pyotp.TOTP(secret)
-    uri = totp.provisioning_uri(username, issuer_name='AgentGate')
-    
-    session['mfa_secret'] = secret
-    session['backup_codes'] = backup_codes
-    
-    return jsonify({
-        'secret': secret,
-        'qr_uri': uri,
-        'backup_codes': backup_codes
-    })
-
-@app.route('/api/mfa/verify', methods=['POST'])
-def mfa_verify():
-    username = session.get('username')
-    if not username:
-        return jsonify({'error': 'Session expired'}), 401
-    
-    code = request.json.get('code')
-    use_backup = request.json.get('use_backup', False)
-    
-    user = get_user_by_username(username)
-    
-    if use_backup:
-        if verify_backup_code(username, code):
-            session['mfa_verified'] = True
-            session['logged_in'] = True
-            return jsonify({'success': True})
-        return jsonify({'error': 'Invalid backup code'}), 401
-    
-    # Check if this is setup or login
-    if session.get('mfa_setup_required'):
-        secret = session.get('mfa_secret')
-        if verify_totp(secret, code):
-            backup_codes = session.get('backup_codes')
-            enable_mfa(username, secret, backup_codes)
-            session['mfa_setup_required'] = False
-            session['mfa_verified'] = True
-            session['logged_in'] = True
-            session['role'] = get_user_role(username)
-            return jsonify({'success': True, 'message': 'MFA enabled'})
-        return jsonify({'error': 'Invalid code'}), 401
-    
-    # Login flow
-    if verify_totp(user['totp_secret'], code):
-        session['mfa_verified'] = True
-        session['logged_in'] = True
-        session['role'] = get_user_role(username)
-        return jsonify({'success': True})
-    
-    return jsonify({'error': 'Invalid code'}), 401
 
 
 if __name__ == '__main__':

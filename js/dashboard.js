@@ -1,4 +1,4 @@
-// AgentGate — Dashboard JS (Complete with Incident Numbers & Timestamps)
+// AgentGate — Dashboard JS (Complete with credentials: 'include')
 
 let incidents = [];
 let riskChart = null;
@@ -6,7 +6,9 @@ const API_URL = window.location.origin;
 
 async function loadData() {
     try {
-        const response = await fetch(`${API_URL}/api/stats`);
+        const response = await fetch(`${API_URL}/api/stats`, {
+            credentials: 'include'
+        });
         const data = await response.json();
         incidents = data.incident_history || [];
         updateStats();
@@ -23,7 +25,9 @@ async function loadData() {
 // ── Real-time accuracy update ──────────────────────────────────────────
 async function updateAccuracy() {
     try {
-        const response = await fetch(`${API_URL}/api/stats`);
+        const response = await fetch(`${API_URL}/api/stats`, {
+            credentials: 'include'
+        });
         const data = await response.json();
         const accuracy = data.feedback?.accuracy || 0.90;
         document.getElementById('modelAccuracy').textContent = (accuracy * 100).toFixed(0) + '%';
@@ -301,6 +305,7 @@ async function sendLog() {
     const response = await fetch(`${API_URL}/api/process_log`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ log_line: log })
     });
     const data = await response.json();
@@ -329,6 +334,7 @@ async function sendBulkAttack() {
         await fetch(`${API_URL}/api/process_log`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
             body: JSON.stringify({ log_line: logs[i] })
         });
         await new Promise(r => setTimeout(r, 400));
@@ -338,7 +344,10 @@ async function sendBulkAttack() {
 
 async function clearAll() {
     if (!confirm('Clear all incidents?')) return;
-    await fetch(`${API_URL}/api/clear`, { method: 'POST' });
+    await fetch(`${API_URL}/api/clear`, {
+        method: 'POST',
+        credentials: 'include'
+    });
     document.getElementById('detailPanel').style.display = 'none';
     loadData();
 }
