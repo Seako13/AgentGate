@@ -597,6 +597,42 @@ def deny_action(approval_id):
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
 
+# ── TEMPORARY: Database Initialization ──────────────────────────────
+# REMOVE THIS AFTER RUNNING ONCE!
+@app.route('/api/init_db', methods=['GET'])
+def init_db():
+    """One-time database initialization."""
+    import pymysql
+    import os
+    
+    try:
+        # Read the SQL file
+        with open('agentgate_production.sql', 'r') as f:
+            sql = f.read()
+        
+        # Connect using existing credentials
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST'),
+            user=os.environ.get('MYSQL_USER', 'avnadmin'),
+            password=os.environ.get('MYSQL_PASSWORD'),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546)),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        
+        # Split and execute each SQL statement
+        for statement in sql.split(';'):
+            statement = statement.strip()
+            if statement and not statement.startswith('--'):
+                cursor.execute(statement)
+        conn.commit()
+        conn.close()
+        
+        return "✅ Database initialized successfully!"
+    except Exception as e:
+        return f"❌ Error: {str(e)}"
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
