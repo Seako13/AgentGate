@@ -634,6 +634,38 @@ def init_db():
         return f"❌ Error: {str(e)}"
 
 
+# ── TEMPORARY: MFA Migration ──────────────────────────────────────────
+@app.route('/api/migrate_mfa', methods=['GET'])
+def migrate_mfa():
+    """Add MFA columns to existing users table."""
+    import pymysql
+    import os
+    
+    try:
+        with open('migrate_mfa.sql', 'r') as f:
+            sql = f.read()
+        
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST'),
+            user=os.environ.get('MYSQL_USER', 'avnadmin'),
+            password=os.environ.get('MYSQL_PASSWORD'),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546)),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        
+        for statement in sql.split(';'):
+            statement = statement.strip()
+            if statement and not statement.startswith('--'):
+                cursor.execute(statement)
+        conn.commit()
+        conn.close()
+        return "✅ MFA columns added successfully!"
+    except Exception as e:
+        return f"❌ Error: {str(e)}"
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
