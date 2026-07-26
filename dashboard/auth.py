@@ -4,6 +4,7 @@ AgentGate — Authentication Module (Aiven MySQL)
 
 import os
 import re
+import json
 import bcrypt
 import pymysql
 from datetime import datetime
@@ -20,7 +21,7 @@ DB_CONFIG = {
     'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
 }
 
-ROLES = ['super_admin', 'analyst', 'read_only']
+ROLES = ['super_admin', 'analyst', 'read_only', 'lea_observer']
 
 PERMISSIONS = {
     'super_admin': {
@@ -61,6 +62,19 @@ PERMISSIONS = {
         'view_settings': True,
         'change_settings': False,
         'view_audit_log': False
+    },
+    'lea_observer': {
+        'view_incidents': True,
+        'validate_incidents': False,
+        'resolve_incidents': False,
+        'approve_actions': False,
+        'add_notes': False,
+        'manage_users': False,
+        'force_retrain': False,
+        'clear_incidents': False,
+        'view_settings': False,
+        'change_settings': False,
+        'view_audit_log': True
     }
 }
 
@@ -85,8 +99,15 @@ def init_db():
             username VARCHAR(50) UNIQUE NOT NULL,
             password VARCHAR(255) NOT NULL,
             role VARCHAR(20) DEFAULT 'read_only',
+            totp_secret VARCHAR(255) NULL,
+            totp_enabled BOOLEAN DEFAULT FALSE,
+            backup_codes TEXT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            last_login TIMESTAMP NULL
+            last_login TIMESTAMP NULL,
+            mfa_setup_at TIMESTAMP NULL,
+            account_expiry TIMESTAMP NULL,
+            created_by VARCHAR(50) NULL,
+            break_glass_code VARCHAR(255) NULL
         )
     """)
     conn.commit()
@@ -135,13 +156,22 @@ def create_user(username, password, role='analyst'):
     try:
         cursor = conn.cursor()
         hashed = _hash_password(password)
+        
+        # Generate TOTP secret for MFA
+        import pyotp
+        totp_secret = pyotp.random_base32()
+        
         cursor.execute(
-            "INSERT INTO users (username, password, role) VALUES (%s, %s, %s)",
-            (username, hashed, role)
+            """
+            INSERT INTO users 
+            (username, password, role, totp_secret, totp_enabled) 
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (username, hashed, role, totp_secret, True)  # MFA enforced for ALL users
         )
         conn.commit()
         conn.close()
-        return True, f"User {username} created with role {role}"
+        return True, f"User {username} created with role {role}. MFA is enabled."
     except Exception as e:
         conn.close()
         if 'Duplicate entry' in str(e):
@@ -268,7 +298,11 @@ def list_users():
     try:
         cursor = conn.cursor(pymysql.cursors.DictCursor)
         cursor.execute(
-            "SELECT username, role, created_at, last_login FROM users ORDER BY created_at DESC"
+            """
+            SELECT username, role, totp_enabled, created_at, last_login 
+            FROM users 
+            ORDER BY created_at DESC
+            """
         )
         results = cursor.fetchall()
         conn.close()
@@ -291,6 +325,119 @@ def seed_admin_user():
             print(f"[SEED] Failed to create admin: {msg}")
     else:
         print("[SEED] Users already exist. Skipping seed.")
+
+# ── MFA Functions ──────────────────────────────────────────────────────────
+
+from mfa import (
+    generate_totp_secret, 
+    generate_qr_code, 
+    hash_backup_codes, 
+    generate_backup_codes, 
+    verify_totp, 
+    verify_backup_code
+)
+
+def setup_mfa_for_user(username: str) -> dict:
+    """
+    Set up MFA for a user.
+    Returns: {'secret': str, 'qr_code': str, 'backup_codes': list}
+    """
+    conn = get_db_connection()
+    if not conn:
+        return {'error': 'Database connection failed'}
+    
+    try:
+        # Generate TOTP secret
+        secret = generate_totp_secret()
+        
+        # Generate backup codes
+        backup_codes = generate_backup_codes(10)
+        hashed_backup_codes = hash_backup_codes(backup_codes)
+        
+        # Update user
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE users 
+            SET totp_secret = %s, 
+                totp_enabled = TRUE, 
+                backup_codes = %s,
+                mfa_setup_at = NOW()
+            WHERE username = %s
+            """,
+            (secret, json.dumps(hashed_backup_codes), username)
+        )
+        conn.commit()
+        conn.close()
+        
+        # Generate QR code
+        qr_code = generate_qr_code(secret, username)
+        
+        return {
+            'secret': secret,
+            'qr_code': qr_code,
+            'backup_codes': backup_codes,
+            'message': 'MFA setup complete'
+        }
+    except Exception as e:
+        conn.close()
+        return {'error': str(e)}
+
+def verify_mfa_for_user(username: str, code: str) -> bool:
+    """Verify a TOTP code for a user."""
+    user = get_user_by_username(username)
+    if not user:
+        return False
+    
+    secret = user.get('totp_secret')
+    if not secret:
+        return False
+    
+    return verify_totp(secret, code)
+
+def verify_mfa_backup_code(username: str, code: str) -> bool:
+    """Verify a backup code for a user."""
+    user = get_user_by_username(username)
+    if not user:
+        return False
+    
+    hashed_codes = user.get('backup_codes')
+    if not hashed_codes:
+        return False
+    
+    # Parse JSON if needed
+    if isinstance(hashed_codes, str):
+        hashed_codes = json.loads(hashed_codes)
+    
+    is_valid, remaining_codes = verify_backup_code(code, hashed_codes)
+    
+    if is_valid:
+        # Update the remaining backup codes
+        conn = get_db_connection()
+        if conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE users SET backup_codes = %s WHERE username = %s",
+                (json.dumps(remaining_codes), username)
+            )
+            conn.commit()
+            conn.close()
+        return True
+    
+    return False
+
+def get_mfa_status_for_user(username: str) -> dict:
+    """Get MFA status for a user."""
+    user = get_user_by_username(username)
+    if not user:
+        return {'error': 'User not found'}
+    
+    return {
+        'totp_enabled': user.get('totp_enabled', False),
+        'totp_secret': bool(user.get('totp_secret')),
+        'backup_codes': bool(user.get('backup_codes')),
+        'mfa_setup_at': user.get('mfa_setup_at')
+    }
 
 # ── Initialize Database ──────────────────────────────────────────────────
 init_db()
