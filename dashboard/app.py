@@ -247,14 +247,20 @@ def debug_users():
         if not conn:
             return jsonify({'error': 'Database connection failed'}), 500
         cursor = conn.cursor(pymysql.cursors.DictCursor)
-        cursor.execute("SELECT username, role FROM users")
+        # Select ALL columns to see MFA status
+        cursor.execute("""
+            SELECT 
+                username, 
+                role, 
+                totp_enabled, 
+                CASE WHEN totp_secret IS NOT NULL AND totp_secret != '' THEN 1 ELSE 0 END as has_secret
+            FROM users
+        """)
         users = cursor.fetchall()
         conn.close()
         return jsonify({'users': users})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-
-
 # ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
