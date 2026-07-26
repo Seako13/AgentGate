@@ -176,17 +176,19 @@
         const API_URL = window.location.origin;
 
         async function checkAuth() {
-            try {
-                const response = await fetch(`${API_URL}/api/check_auth`, {
-                    credentials: 'include'
-                });
-                const data = await response.json();
-                if (data.authenticated) {
-                    window.location.href = '/pages/dashboard.html';
-                }
-            } catch (e) {}
+    try {
+        const response = await fetch(`${API_URL}/api/check_auth?t=${Date.now()}`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        if (data.authenticated) {
+            // Add a small delay to ensure session is fully cleared
+            setTimeout(() => {
+                window.location.href = '/pages/dashboard.html';
+            }, 100);
         }
-
+    } catch (e) {}
+}
         async function login() {
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;

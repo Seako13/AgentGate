@@ -156,9 +156,16 @@ def login():
             'message': 'Login successful (MFA not enabled)',
             'role': role,
             'mfa_verified': False
-        })@app.route('/api/logout', methods=['POST'])
+        })
+
+@app.route('/api/logout', methods=['POST'])
 def logout():
+    """Log out the current user."""
     session.clear()
+    session.pop('logged_in', None)
+    session.pop('username', None)
+    session.pop('role', None)
+    session.pop('mfa_verified', None)
     return jsonify({'success': True})
 
 @app.route('/api/check_auth', methods=['GET'])
@@ -290,7 +297,6 @@ def debug_users():
         if not conn:
             return jsonify({'error': 'Database connection failed'}), 500
         cursor = conn.cursor(pymysql.cursors.DictCursor)
-        # Select ALL columns to see MFA status
         cursor.execute("""
             SELECT 
                 username, 
@@ -304,6 +310,8 @@ def debug_users():
         return jsonify({'users': users})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
 # ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
@@ -646,8 +654,9 @@ def deny_action(approval_id):
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
 
+
 # ── TEMPORARY: Database Initialization ──────────────────────────────
-# REMOVE THIS AFTER RUNNING ONCE!
+# REMOVE THESE AFTER RUNNING ONCE!
 @app.route('/api/init_db', methods=['GET'])
 def init_db():
     """One-time database initialization."""
@@ -655,11 +664,9 @@ def init_db():
     import os
     
     try:
-        # Read the SQL file
         with open('agentgate_production.sql', 'r') as f:
             sql = f.read()
         
-        # Connect using existing credentials
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST'),
             user=os.environ.get('MYSQL_USER', 'avnadmin'),
@@ -670,7 +677,6 @@ def init_db():
         )
         cursor = conn.cursor()
         
-        # Split and execute each SQL statement
         for statement in sql.split(';'):
             statement = statement.strip()
             if statement and not statement.startswith('--'):
@@ -683,8 +689,6 @@ def init_db():
         return f"❌ Error: {str(e)}"
 
 
-# ── TEMPORARY: MFA Migration ──────────────────────────────────────────
-# ── TEMPORARY: MFA Migration ──────────────────────────────────────────
 @app.route('/api/migrate_mfa', methods=['GET'])
 def migrate_mfa():
     """Add MFA columns to existing users table."""
@@ -703,7 +707,6 @@ def migrate_mfa():
         )
         cursor = conn.cursor()
         
-        # Try each ALTER statement separately
         columns = [
             ("totp_secret", "VARCHAR(255) NULL"),
             ("totp_enabled", "BOOLEAN DEFAULT FALSE"),
@@ -730,7 +733,7 @@ def migrate_mfa():
     except Exception as e:
         return f"❌ Error: {str(e)}"
 
-# ── TEMPORARY: Get MFA Secret for Any User ──────────────────────────
+
 @app.route('/api/setup_user_mfa/<username>', methods=['GET'])
 def setup_user_mfa(username):
     """Temporary endpoint to get MFA secret and QR code for a user."""
