@@ -3,7 +3,7 @@ services:
     name: agentgate
     runtime: python
     plan: free
-    autoDeploy: false
+    autoDeploy: true
     buildCommand: pip install -r requirements.txt
     startCommand: python dashboard/app.py
     envVars:

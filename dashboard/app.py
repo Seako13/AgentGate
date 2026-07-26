@@ -10,6 +10,8 @@ from threading import Lock
 from datetime import datetime
 from flask import Flask, send_from_directory, request, jsonify, session, redirect
 from flask_cors import CORS
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -19,11 +21,12 @@ SECRET_KEY = os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY environment variable is required but not set")
 app.config['SECRET_KEY'] = SECRET_KEY
-app.config['SESSION_COOKIE_SECURE'] = True
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('ENV') == 'production'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
+limiter = Limiter(app=app, key_func=get_remote_address, default_limits=["200 per day", "50 per hour"])
 
 # ── Auth ──────────────────────────────────────────────────────────────────
 from auth import (
@@ -91,6 +94,7 @@ def favicon():
 # ── Auth Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/login', methods=['POST'])
+@limiter.limit("5 per minute")
 def login():
     data = request.get_json()
     username = data.get('username')
@@ -245,6 +249,7 @@ def update_user_role_route(username):
 # ── Debug Routes ──────────────────────────────────────────────────────────
 
 @app.route('/api/debug', methods=['GET'])
+@api_key_required
 def debug():
     import pymysql
     import os
@@ -289,6 +294,7 @@ def debug():
 
 
 @app.route('/api/debug_users', methods=['GET'])
+@api_key_required
 def debug_users():
     from auth import get_db_connection
     import pymysql

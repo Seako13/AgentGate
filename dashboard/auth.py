@@ -15,7 +15,7 @@ from flask import request, jsonify, session
 DB_CONFIG = {
     'host': os.environ.get('MYSQL_HOST', 'mysql-183c5adc-seakomothowakgosi35-b4cb.h.aivencloud.com'),
     'user': os.environ.get('MYSQL_USER', 'avnadmin'),
-    'password': os.environ.get('MYSQL_PASSWORD', 'AVNS_augGCp24M_Affh6jtFP'),
+    'password': os.environ.get('MYSQL_PASSWORD', ''),
     'database': os.environ.get('MYSQL_DATABASE', 'defaultdb'),
     'port': int(os.environ.get('MYSQL_PORT', 23546)),
     'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
@@ -81,6 +81,9 @@ PERMISSIONS = {
 # ── Database Helpers ──────────────────────────────────────────────────────
 
 def get_db_connection():
+    if not os.environ.get('MYSQL_PASSWORD'):
+        raise ValueError("MYSQL_PASSWORD environment variable is required but not set")
+    # ... rest of function
     try:
         conn = pymysql.connect(**DB_CONFIG)
         return conn
@@ -423,7 +426,7 @@ def get_mfa_status_for_user(username: str) -> dict:
 
 # ── Initialize Database ──────────────────────────────────────────────────
 init_db()
-seed_admin_user()
+# seed_admin_user()  # COMMENTED OUT — admins created manually
 
 # ── Decorators ────────────────────────────────────────────────────────────
 
