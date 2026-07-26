@@ -167,7 +167,7 @@ def create_user(username, password, role='analyst'):
             (username, password, role, totp_secret, totp_enabled) 
             VALUES (%s, %s, %s, %s, %s)
             """,
-            (username, hashed, role, totp_secret, True)  # MFA enforced for ALL users
+            (username, hashed, role, totp_secret, 1)  # 1 = TRUE
         )
         conn.commit()
         conn.close()
@@ -336,30 +336,24 @@ from mfa import (
     verify_totp,
     verify_backup_code
 )
+
 def setup_mfa_for_user(username: str) -> dict:
-    """
-    Set up MFA for a user.
-    Returns: {'secret': str, 'qr_code': str, 'backup_codes': list}
-    """
+    """Set up MFA for a user."""
     conn = get_db_connection()
     if not conn:
         return {'error': 'Database connection failed'}
     
     try:
-        # Generate TOTP secret
         secret = generate_totp_secret()
-        
-        # Generate backup codes
         backup_codes = generate_backup_codes(10)
         hashed_backup_codes = hash_backup_codes(backup_codes)
         
-        # Update user
         cursor = conn.cursor()
         cursor.execute(
             """
             UPDATE users 
             SET totp_secret = %s, 
-                totp_enabled = TRUE, 
+                totp_enabled = 1, 
                 backup_codes = %s,
                 mfa_setup_at = NOW()
             WHERE username = %s
@@ -369,7 +363,6 @@ def setup_mfa_for_user(username: str) -> dict:
         conn.commit()
         conn.close()
         
-        # Generate QR code
         qr_code = generate_qr_code(secret, username)
         
         return {
@@ -387,11 +380,9 @@ def verify_mfa_for_user(username: str, code: str) -> bool:
     user = get_user_by_username(username)
     if not user:
         return False
-    
     secret = user.get('totp_secret')
     if not secret:
         return False
-    
     return verify_totp(secret, code)
 
 def verify_mfa_backup_code(username: str, code: str) -> bool:
@@ -399,19 +390,13 @@ def verify_mfa_backup_code(username: str, code: str) -> bool:
     user = get_user_by_username(username)
     if not user:
         return False
-    
     hashed_codes = user.get('backup_codes')
     if not hashed_codes:
         return False
-    
-    # Parse JSON if needed
     if isinstance(hashed_codes, str):
         hashed_codes = json.loads(hashed_codes)
-    
     is_valid, remaining_codes = verify_backup_code(code, hashed_codes)
-    
     if is_valid:
-        # Update the remaining backup codes
         conn = get_db_connection()
         if conn:
             cursor = conn.cursor()
@@ -422,7 +407,6 @@ def verify_mfa_backup_code(username: str, code: str) -> bool:
             conn.commit()
             conn.close()
         return True
-    
     return False
 
 def get_mfa_status_for_user(username: str) -> dict:
@@ -430,7 +414,6 @@ def get_mfa_status_for_user(username: str) -> dict:
     user = get_user_by_username(username)
     if not user:
         return {'error': 'User not found'}
-    
     return {
         'totp_enabled': user.get('totp_enabled', False),
         'totp_secret': bool(user.get('totp_secret')),

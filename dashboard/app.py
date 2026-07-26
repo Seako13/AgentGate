@@ -95,25 +95,68 @@ def login():
     data = request.get_json()
     username = data.get('username')
     password = data.get('password')
+    totp_code = data.get('totp_code')
+    backup_code = data.get('backup_code')
     
     if not username or not password:
         return jsonify({'error': 'Username and password required'}), 400
     
+    # Step 1: Authenticate with password
     success, role = authenticate_user(username, password)
-    if success:
+    if not success:
+        return jsonify({'error': 'Invalid credentials'}), 401
+    
+    # Step 2: Get the FULL user object to check MFA
+    user = get_user_by_username(username)
+    if not user:
+        return jsonify({'error': 'User not found'}), 401
+    
+    # Step 3: Check MFA status
+    mfa_enabled = bool(user.get('totp_enabled', False))
+    totp_secret = user.get('totp_secret')
+    
+    if mfa_enabled and totp_secret:
+        # Step 4: MFA is required — verify TOTP or backup code
+        if totp_code:
+            from mfa import verify_totp
+            if not verify_totp(totp_secret, totp_code):
+                return jsonify({'error': 'Invalid TOTP code'}), 401
+        elif backup_code:
+            from auth import verify_mfa_backup_code
+            if not verify_mfa_backup_code(username, backup_code):
+                return jsonify({'error': 'Invalid backup code'}), 401
+        else:
+            # No MFA code provided
+            return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
+        
+        # Step 5: MFA verified — create session
         session.clear()
         session['logged_in'] = True
         session['username'] = username
         session['role'] = role
+        session['mfa_verified'] = True
+        
         return jsonify({
             'success': True,
             'message': 'Login successful',
-            'role': role
+            'role': role,
+            'mfa_verified': True
         })
     
-    return jsonify({'error': 'Invalid credentials'}), 401
-
-@app.route('/api/logout', methods=['POST'])
+    else:
+        # Step 6: No MFA required — create session
+        session.clear()
+        session['logged_in'] = True
+        session['username'] = username
+        session['role'] = role
+        session['mfa_verified'] = False
+        
+        return jsonify({
+            'success': True,
+            'message': 'Login successful (MFA not enabled)',
+            'role': role,
+            'mfa_verified': False
+        })@app.route('/api/logout', methods=['POST'])
 def logout():
     session.clear()
     return jsonify({'success': True})

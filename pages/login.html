@@ -97,6 +97,44 @@
             text-align: center;
             margin-top: 15px;
         }
+        .mfa-section {
+            display: none;
+            margin-bottom: 15px;
+        }
+        .mfa-section label {
+            display: block;
+            color: #8899aa;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 5px;
+        }
+        .mfa-section input {
+            width: 100%;
+            padding: 12px 16px;
+            background: #0a0e17;
+            border: 1px solid #1a2a3a;
+            border-radius: 6px;
+            color: #e0e0e0;
+            font-size: 16px;
+            margin-bottom: 10px;
+            transition: border-color 0.3s;
+        }
+        .mfa-section input:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+        .mfa-section .switch-link {
+            color: #00d4ff;
+            font-size: 12px;
+            cursor: pointer;
+            text-decoration: underline;
+            margin-top: 5px;
+            display: inline-block;
+        }
+        .mfa-section .switch-link:hover {
+            color: #0099cc;
+        }
     </style>
 </head>
 <body>
@@ -112,6 +150,20 @@
 
         <label for="password">Password</label>
         <input type="password" id="password" placeholder="Enter password">
+
+        <!-- MFA Section (hidden by default) -->
+        <div id="mfaSection" class="mfa-section">
+            <label for="totp_code">MFA Code</label>
+            <input type="text" id="totp_code" placeholder="Enter 6-digit code">
+            <a href="#" class="switch-link" onclick="showBackupCode()">Use backup code instead</a>
+        </div>
+
+        <!-- Backup Code Section (hidden by default) -->
+        <div id="backupSection" class="mfa-section">
+            <label for="backup_code">Backup Code</label>
+            <input type="text" id="backup_code" placeholder="Enter backup code (e.g. AB12-CD34-EF56-GH78)">
+            <a href="#" class="switch-link" onclick="hideBackupCode()">Use TOTP code instead</a>
+        </div>
 
         <button onclick="login()">Sign In</button>
 
@@ -138,6 +190,8 @@
         async function login() {
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
+            const totp_code = document.getElementById('totp_code').value.trim();
+            const backup_code = document.getElementById('backup_code').value.trim();
             const errorMsg = document.getElementById('errorMsg');
             errorMsg.style.display = 'none';
 
@@ -148,15 +202,28 @@
             }
 
             try {
+                const payload = { username, password };
+                if (totp_code) {
+                    payload.totp_code = totp_code;
+                }
+                if (backup_code) {
+                    payload.backup_code = backup_code;
+                }
+
                 const response = await fetch(`${API_URL}/api/login`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     credentials: 'include',
-                    body: JSON.stringify({ username, password })
+                    body: JSON.stringify(payload)
                 });
                 const data = await response.json();
+
                 if (data.success) {
                     window.location.href = '/pages/dashboard.html';
+                } else if (data.mfa_required) {
+                    errorMsg.textContent = 'MFA required — please enter your TOTP code or backup code';
+                    errorMsg.style.display = 'block';
+                    document.getElementById('mfaSection').style.display = 'block';
                 } else {
                     errorMsg.textContent = data.error || 'Invalid credentials';
                     errorMsg.style.display = 'block';
@@ -167,10 +234,27 @@
             }
         }
 
+        function showBackupCode() {
+            document.getElementById('mfaSection').style.display = 'none';
+            document.getElementById('backupSection').style.display = 'block';
+        }
+
+        function hideBackupCode() {
+            document.getElementById('backupSection').style.display = 'none';
+            document.getElementById('mfaSection').style.display = 'block';
+        }
+
+        // Enter key support
         document.getElementById('password').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') login();
         });
         document.getElementById('username').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') login();
+        });
+        document.getElementById('totp_code').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') login();
+        });
+        document.getElementById('backup_code').addEventListener('keydown', function(e) {
             if (e.key === 'Enter') login();
         });
 
