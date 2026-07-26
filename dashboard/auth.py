@@ -328,15 +328,14 @@ def seed_admin_user():
 
 # ── MFA Functions ──────────────────────────────────────────────────────────
 
-from mfa import (
-    generate_totp_secret, 
-    generate_qr_code, 
-    hash_backup_codes, 
-    generate_backup_codes, 
-    verify_totp, 
+from dashboard.mfa import (
+    generate_totp_secret,
+    generate_qr_code,
+    hash_backup_codes,
+    generate_backup_codes,
+    verify_totp,
     verify_backup_code
 )
-
 def setup_mfa_for_user(username: str) -> dict:
     """
     Set up MFA for a user.
