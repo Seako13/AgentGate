@@ -1,8 +1,11 @@
 -- ── Add MFA columns to existing users table ──
-ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(255) NULL;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN DEFAULT FALSE;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_codes TEXT NULL;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_setup_at TIMESTAMP NULL;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS account_expiry TIMESTAMP NULL;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by VARCHAR(50) NULL;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS break_glass_code VARCHAR(255) NULL;
+-- Note: If a column already exists, this will error.
+-- That's fine — it means the migration is already done.
+
+ALTER TABLE users ADD COLUMN totp_secret VARCHAR(255) NULL;
+ALTER TABLE users ADD COLUMN totp_enabled BOOLEAN DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN backup_codes TEXT NULL;
+ALTER TABLE users ADD COLUMN mfa_setup_at TIMESTAMP NULL;
+ALTER TABLE users ADD COLUMN account_expiry TIMESTAMP NULL;
+ALTER TABLE users ADD COLUMN created_by VARCHAR(50) NULL;
+ALTER TABLE users ADD COLUMN break_glass_code VARCHAR(255) NULL;

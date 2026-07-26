@@ -635,16 +635,15 @@ def init_db():
 
 
 # ── TEMPORARY: MFA Migration ──────────────────────────────────────────
+# ── TEMPORARY: MFA Migration ──────────────────────────────────────────
 @app.route('/api/migrate_mfa', methods=['GET'])
 def migrate_mfa():
     """Add MFA columns to existing users table."""
     import pymysql
     import os
     
+    results = []
     try:
-        with open('migrate_mfa.sql', 'r') as f:
-            sql = f.read()
-        
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST'),
             user=os.environ.get('MYSQL_USER', 'avnadmin'),
@@ -655,16 +654,32 @@ def migrate_mfa():
         )
         cursor = conn.cursor()
         
-        for statement in sql.split(';'):
-            statement = statement.strip()
-            if statement and not statement.startswith('--'):
-                cursor.execute(statement)
+        # Try each ALTER statement separately
+        columns = [
+            ("totp_secret", "VARCHAR(255) NULL"),
+            ("totp_enabled", "BOOLEAN DEFAULT FALSE"),
+            ("backup_codes", "TEXT NULL"),
+            ("mfa_setup_at", "TIMESTAMP NULL"),
+            ("account_expiry", "TIMESTAMP NULL"),
+            ("created_by", "VARCHAR(50) NULL"),
+            ("break_glass_code", "VARCHAR(255) NULL")
+        ]
+        
+        for col_name, col_def in columns:
+            try:
+                cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+                results.append(f"✅ Added column: {col_name}")
+            except Exception as e:
+                if "Duplicate column" in str(e) or "already exists" in str(e):
+                    results.append(f"⏭️ Column already exists: {col_name}")
+                else:
+                    results.append(f"❌ Error adding {col_name}: {str(e)}")
+        
         conn.commit()
         conn.close()
-        return "✅ MFA columns added successfully!"
+        return "<br>".join(results)
     except Exception as e:
         return f"❌ Error: {str(e)}"
-
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
