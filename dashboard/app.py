@@ -687,6 +687,15 @@ def migrate_mfa():
     except Exception as e:
         return f"❌ Error: {str(e)}"
 
+# ── TEMPORARY: Get MFA Secret for Any User ──────────────────────────
+@app.route('/api/setup_user_mfa/<username>', methods=['GET'])
+def setup_user_mfa(username):
+    """Temporary endpoint to get MFA secret and QR code for a user."""
+    from auth import setup_mfa_for_user
+    result = setup_mfa_for_user(username)
+    return jsonify(result)
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
