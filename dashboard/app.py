@@ -24,8 +24,8 @@ app.config['SECRET_KEY'] = SECRET_KEY
 app.config['SESSION_COOKIE_SECURE'] = os.environ.get('ENV') == 'production'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-app.config['SESSION_PERMANENT'] = True  # ← ADD THIS
-app.config['PERMANENT_SESSION_LIFETIME'] = 3600  # 1 hour (optional)
+app.config['SESSION_PERMANENT'] = True
+app.config['PERMANENT_SESSION_LIFETIME'] = 3600  # 1 hour
 
 CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
 
@@ -33,7 +33,7 @@ CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=
 limiter = Limiter(
     app=app,
     key_func=get_remote_address,
-    default_limits=[]  # ← NO global limit
+    default_limits=[]  # No global limit
 )
 
 # ── Auth ──────────────────────────────────────────────────────────────────
@@ -87,7 +87,7 @@ def serve_pages(path):
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
 
-    # ← MFA CHECK: If MFA is required but not verified, redirect to login
+    # MFA CHECK: If MFA is required but not verified, redirect to login
     if not session.get('mfa_verified', False):
         return redirect('/pages/login.html?mfa_required=true')
 
@@ -111,21 +111,15 @@ def favicon():
 @app.route('/api/login', methods=['POST'])
 @limiter.limit("5 per minute")
 def login():
-    # Debug: Log the request
-    print(f"[LOGIN] Request received")
-
     try:
         data = request.get_json()
         if not data:
-            print("[LOGIN] No JSON data received")
             return jsonify({'error': 'Invalid request'}), 400
 
         username = data.get('username')
         password = data.get('password')
         totp_code = data.get('totp_code')
         backup_code = data.get('backup_code')
-
-        print(f"[LOGIN] Username: {username}, MFA provided: {bool(totp_code)}, Backup provided: {bool(backup_code)}")
 
         if not username or not password:
             return jsonify({'error': 'Username and password required'}), 400
@@ -144,8 +138,6 @@ def login():
         mfa_enabled = bool(user.get('totp_enabled', False))
         totp_secret = user.get('totp_secret')
 
-        print(f"[LOGIN] MFA enabled: {mfa_enabled}, Secret exists: {bool(totp_secret)}")
-
         if mfa_enabled and totp_secret:
             # MFA is required
             if totp_code:
@@ -159,18 +151,17 @@ def login():
             else:
                 return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
 
-            # MFA verified - create session with persistence
-            session.clear()
+            # MFA verified — create session WITHOUT clearing everything
+            # Don't use session.clear() - it wipes everything
             session['logged_in'] = True
             session['username'] = username
             session['role'] = role
             session['mfa_verified'] = True
             session['mfa_pending'] = False
-            session.permanent = True  # ← KEY FIX: This persists the session
+            session.permanent = True
             session.modified = True
 
-            print(f"[LOGIN] Session created for {username} with MFA verified")
-            print(f"[LOGIN] Session contents: {dict(session)}")
+            print(f"[LOGIN] Session set: mfa_verified = {session.get('mfa_verified')}")
 
             return jsonify({
                 'success': True,
@@ -181,15 +172,12 @@ def login():
 
         else:
             # No MFA required
-            session.clear()
             session['logged_in'] = True
             session['username'] = username
             session['role'] = role
             session['mfa_verified'] = False
-            session.permanent = True  # ← KEY FIX: This persists the session
+            session.permanent = True
             session.modified = True
-
-            print(f"[LOGIN] Session created for {username} without MFA")
 
             return jsonify({
                 'success': True,
@@ -204,17 +192,11 @@ def login():
         traceback.print_exc()
         return jsonify({'error': f'Server error: {str(e)}'}), 500
 
-
-
 @app.route('/api/logout', methods=['POST'])
 @login_required
 def logout():
     """Log out the current user."""
     session.clear()
-    session.pop('logged_in', None)
-    session.pop('username', None)
-    session.pop('role', None)
-    session.pop('mfa_verified', None)
     return jsonify({'success': True})
 
 @app.route('/api/check_auth', methods=['GET'])
@@ -254,59 +236,19 @@ def get_current_user():
     })
 
 
-# ── User Management Routes ──────────────────────────────────────────────
-
-@app.route('/api/users', methods=['GET'])
-@login_required
-@mfa_verified_required
-@permission_required('manage_users')
-def list_users_route():
-    return jsonify({'users': list_users()})
-
-@app.route('/api/users', methods=['POST'])
-@login_required
-@mfa_verified_required
-@permission_required('manage_users')
-def create_user_route():
-    data = request.get_json()
-    username = data.get('username')
-    password = data.get('password')
-    role = data.get('role', 'analyst')
-
-    if not username or not password:
-        return jsonify({'error': 'Username and password required'}), 400
-
-    success, msg = create_user(username, password, role)
-    if success:
-        return jsonify({'success': True, 'message': msg})
-    return jsonify({'error': msg}), 400
-
-@app.route('/api/users/<username>', methods=['DELETE'])
-@login_required
-@mfa_verified_required
-@permission_required('manage_users')
-def delete_user_route(username):
-    success, msg = delete_user(username)
-    if success:
-        return jsonify({'success': True, 'message': msg})
-    return jsonify({'error': msg}), 400
-
-@app.route('/api/users/<username>/role', methods=['PUT'])
-@login_required
-@mfa_verified_required
-@permission_required('manage_users')
-def update_user_role_route(username):
-    data = request.get_json()
-    new_role = data.get('role')
-    if not new_role:
-        return jsonify({'error': 'Role required'}), 400
-    success, msg = update_user_role(username, new_role)
-    if success:
-        return jsonify({'success': True, 'message': msg})
-    return jsonify({'error': msg}), 400
-
-
 # ── Debug Routes ──────────────────────────────────────────────────────────
+
+@app.route('/api/debug_session', methods=['GET'])
+@login_required
+def debug_session():
+    """Debug endpoint to check session contents."""
+    return jsonify({
+        'session': dict(session),
+        'keys': list(session.keys()),
+        'mfa_verified': session.get('mfa_verified', False),
+        'logged_in': session.get('logged_in', False),
+        'session_permanent': session.permanent if hasattr(session, 'permanent') else False
+    })
 
 @app.route('/api/debug', methods=['GET'])
 @api_key_required
@@ -376,6 +318,58 @@ def debug_users():
         return jsonify({'users': users})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+# ── User Management Routes ──────────────────────────────────────────────
+
+@app.route('/api/users', methods=['GET'])
+@login_required
+@mfa_verified_required
+@permission_required('manage_users')
+def list_users_route():
+    return jsonify({'users': list_users()})
+
+@app.route('/api/users', methods=['POST'])
+@login_required
+@mfa_verified_required
+@permission_required('manage_users')
+def create_user_route():
+    data = request.get_json()
+    username = data.get('username')
+    password = data.get('password')
+    role = data.get('role', 'analyst')
+
+    if not username or not password:
+        return jsonify({'error': 'Username and password required'}), 400
+
+    success, msg = create_user(username, password, role)
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
+
+@app.route('/api/users/<username>', methods=['DELETE'])
+@login_required
+@mfa_verified_required
+@permission_required('manage_users')
+def delete_user_route(username):
+    success, msg = delete_user(username)
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
+
+@app.route('/api/users/<username>/role', methods=['PUT'])
+@login_required
+@mfa_verified_required
+@permission_required('manage_users')
+def update_user_role_route(username):
+    data = request.get_json()
+    new_role = data.get('role')
+    if not new_role:
+        return jsonify({'error': 'Role required'}), 400
+    success, msg = update_user_role(username, new_role)
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
 
 
 # ── API Routes ────────────────────────────────────────────────────────────
@@ -816,18 +810,6 @@ def setup_user_mfa(username):
     from auth import setup_mfa_for_user
     result = setup_mfa_for_user(username)
     return jsonify(result)
-
-@app.route('/api/debug_session', methods=['GET'])
-@login_required
-def debug_session():
-    """Debug endpoint to check session contents."""
-    return jsonify({
-        'session': dict(session),
-        'keys': list(session.keys()),
-        'mfa_verified': session.get('mfa_verified', False),
-        'logged_in': session.get('logged_in', False),
-        'session_permanent': session.permanent if hasattr(session, 'permanent') else False
-    })
 
 
 if __name__ == '__main__':
