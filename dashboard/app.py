@@ -152,7 +152,12 @@ def login():
                 return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
 
             # MFA verified — create session WITHOUT clearing everything
-            # Don't use session.clear() - it wipes everything
+            session.pop('logged_in', None)
+            session.pop('username', None)
+            session.pop('role', None)
+            session.pop('mfa_verified', None)
+            session.pop('mfa_pending', None)
+
             session['logged_in'] = True
             session['username'] = username
             session['role'] = role
@@ -161,7 +166,10 @@ def login():
             session.permanent = True
             session.modified = True
 
-            print(f"[LOGIN] Session set: mfa_verified = {session.get('mfa_verified')}")
+            # Force save
+            session.save()
+
+            print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
 
             return jsonify({
                 'success': True,
@@ -172,12 +180,19 @@ def login():
 
         else:
             # No MFA required
+            session.pop('logged_in', None)
+            session.pop('username', None)
+            session.pop('role', None)
+            session.pop('mfa_verified', None)
+            session.pop('mfa_pending', None)
+
             session['logged_in'] = True
             session['username'] = username
             session['role'] = role
             session['mfa_verified'] = False
             session.permanent = True
             session.modified = True
+            session.save()
 
             return jsonify({
                 'success': True,
