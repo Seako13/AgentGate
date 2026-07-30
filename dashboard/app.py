@@ -33,7 +33,8 @@ from auth import (
     authenticate_user, login_required, permission_required, role_required,
     api_key_required, create_user, delete_user, update_user_role, list_users,
     get_user_role, get_user_by_username, users_exist, validate_password,
-    PERMISSIONS
+    PERMISSIONS,
+    mfa_verified_required  # ← FIX 1: ADDED THIS IMPORT
 )
 
 # ── Logger ──────────────────────────────────────────────────────────────
@@ -163,6 +164,7 @@ def login():
         })
 
 @app.route('/api/logout', methods=['POST'])
+@login_required
 def logout():
     """Log out the current user."""
     session.clear()
@@ -187,6 +189,7 @@ def check_auth():
     return jsonify({'authenticated': False}), 401
 
 @app.route('/api/me', methods=['GET'])
+@login_required
 def get_current_user():
     if not session.get('logged_in'):
         return jsonify({'error': 'Not authenticated'}), 401
@@ -206,11 +209,15 @@ def get_current_user():
 
 @app.route('/api/users', methods=['GET'])
 @login_required
+@mfa_verified_required
+@permission_required('manage_users')  # ← FIX 2: ADDED ARGUMENT
 def list_users_route():
     return jsonify({'users': list_users()})
 
 @app.route('/api/users', methods=['POST'])
 @login_required
+@mfa_verified_required
+@permission_required('manage_users')  # ← FIX 3: ADDED MFA + PERMISSION
 def create_user_route():
     data = request.get_json()
     username = data.get('username')
@@ -227,6 +234,8 @@ def create_user_route():
 
 @app.route('/api/users/<username>', methods=['DELETE'])
 @login_required
+@mfa_verified_required
+@permission_required('manage_users')
 def delete_user_route(username):
     success, msg = delete_user(username)
     if success:
@@ -235,6 +244,8 @@ def delete_user_route(username):
 
 @app.route('/api/users/<username>/role', methods=['PUT'])
 @login_required
+@mfa_verified_required
+@permission_required('manage_users')
 def update_user_role_route(username):
     data = request.get_json()
     new_role = data.get('role')
@@ -322,6 +333,7 @@ def debug_users():
 
 @app.route('/api/stats')
 @login_required
+@mfa_verified_required  # ← FIX 4: ADDED MFA REQUIREMENT
 def stats():
     feedback_stats = feedback_loop.get_stats()
     return jsonify({
@@ -332,6 +344,7 @@ def stats():
 
 @app.route('/api/retrain', methods=['POST'])
 @login_required
+@mfa_verified_required  # ← FIX 5: ADDED MFA REQUIREMENT
 @permission_required('force_retrain')
 @api_key_required
 def force_retrain():
@@ -349,6 +362,7 @@ def force_retrain():
 
 @app.route('/api/process_log', methods=['POST'])
 @login_required
+@mfa_verified_required  # ← FIX 6: ADDED MFA REQUIREMENT
 @permission_required('validate_incidents')
 def process_log():
     global counter
@@ -517,6 +531,7 @@ def process_log():
 
 @app.route('/api/clear', methods=['POST'])
 @login_required
+@mfa_verified_required
 @permission_required('clear_incidents')
 def clear():
     global incident_history, counter
@@ -529,6 +544,7 @@ def clear():
 
 @app.route('/api/validate', methods=['POST'])
 @login_required
+@mfa_verified_required
 @permission_required('validate_incidents')
 def validate_incident():
     try:
@@ -554,6 +570,7 @@ def validate_incident():
 
 @app.route('/api/resolve', methods=['POST'])
 @login_required
+@mfa_verified_required
 @permission_required('resolve_incidents')
 def resolve_incident():
     try:
@@ -575,6 +592,7 @@ def resolve_incident():
 
 @app.route('/api/note', methods=['POST'])
 @login_required
+@mfa_verified_required
 @permission_required('add_notes')
 def add_note():
     try:
@@ -600,6 +618,7 @@ def add_note():
 
 @app.route('/api/approve', methods=['POST'])
 @login_required
+@mfa_verified_required
 @permission_required('approve_actions')
 def approve_action():
     try:
@@ -621,6 +640,7 @@ def approve_action():
 
 @app.route('/api/pending_approvals', methods=['GET'])
 @login_required
+@mfa_verified_required
 def get_pending_approvals():
     try:
         pending = []
@@ -644,6 +664,7 @@ def get_pending_approvals():
 
 @app.route('/api/deny/<approval_id>', methods=['POST'])
 @login_required
+@mfa_verified_required
 @permission_required('approve_actions')
 def deny_action(approval_id):
     try:

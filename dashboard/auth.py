@@ -481,3 +481,13 @@ def api_key_required(f):
             return f(*args, **kwargs)
         return jsonify({'error': 'Unauthorized'}), 401
     return decorated_function
+
+def mfa_verified_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not session.get('logged_in'):
+            return jsonify({'error': 'Authentication required'}), 401
+        if not session.get('mfa_verified', False):
+            return jsonify({'error': 'MFA verification required'}), 401
+        return f(*args, **kwargs)
+    return decorated_function
