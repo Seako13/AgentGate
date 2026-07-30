@@ -29,10 +29,7 @@ CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=
 limiter = Limiter(
     app=app,
     key_func=get_remote_address,
-    default_limits=[],
-    # ← ADD THIS: Return JSON for rate limit errors
-    error_handler=lambda e: jsonify({'error': 'Too many requests. Please try again later.'}), 429
-)
+    default_limits=[])
 
 # ── Auth ──────────────────────────────────────────────────────────────────
 from auth import (
@@ -144,6 +141,7 @@ def login():
         totp_secret = user.get('totp_secret')
         
         if mfa_enabled and totp_secret:
+	    session['mfa_pending'] = True
             # MFA required
             if totp_code:
                 from mfa import verify_totp
@@ -161,6 +159,7 @@ def login():
             session['logged_in'] = True
             session['username'] = username
             session['role'] = role
+	    session['mfa_pending'] = False
             session['mfa_verified'] = True
             
             return jsonify({
@@ -205,14 +204,25 @@ def check_auth():
         username = session.get('username')
         role = session.get('role')
         permissions = PERMISSIONS.get(role, {})
+        
+        # ← ADD THIS: Check if MFA is pending
+        if session.get('mfa_pending', False) and not session.get('mfa_verified', False):
+            return jsonify({
+                'authenticated': True,
+                'mfa_required': True,
+                'username': username,
+                'role': role,
+                'permissions': permissions
+            })
+        
         return jsonify({
             'authenticated': True,
             'username': username,
             'role': role,
-            'permissions': permissions
+            'permissions': permissions,
+            'mfa_verified': session.get('mfa_verified', False)
         })
     return jsonify({'authenticated': False}), 401
-
 @app.route('/api/me', methods=['GET'])
 @login_required
 def get_current_user():
