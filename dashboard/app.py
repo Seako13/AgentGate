@@ -24,6 +24,8 @@ app.config['SECRET_KEY'] = SECRET_KEY
 app.config['SESSION_COOKIE_SECURE'] = os.environ.get('ENV') == 'production'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_PERMANENT'] = True  # ← ADD THIS
+app.config['PERMANENT_SESSION_LIFETIME'] = 3600  # 1 hour (optional)
 
 CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
 
@@ -157,16 +159,18 @@ def login():
             else:
                 return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
 
-            # MFA verified
+            # MFA verified - create session with persistence
             session.clear()
             session['logged_in'] = True
             session['username'] = username
             session['role'] = role
             session['mfa_verified'] = True
             session['mfa_pending'] = False
+            session.permanent = True  # ← KEY FIX: This persists the session
             session.modified = True
 
             print(f"[LOGIN] Session created for {username} with MFA verified")
+            print(f"[LOGIN] Session contents: {dict(session)}")
 
             return jsonify({
                 'success': True,
@@ -182,6 +186,7 @@ def login():
             session['username'] = username
             session['role'] = role
             session['mfa_verified'] = False
+            session.permanent = True  # ← KEY FIX: This persists the session
             session.modified = True
 
             print(f"[LOGIN] Session created for {username} without MFA")
@@ -198,6 +203,9 @@ def login():
         import traceback
         traceback.print_exc()
         return jsonify({'error': f'Server error: {str(e)}'}), 500
+
+
+
 @app.route('/api/logout', methods=['POST'])
 @login_required
 def logout():
@@ -808,6 +816,18 @@ def setup_user_mfa(username):
     from auth import setup_mfa_for_user
     result = setup_mfa_for_user(username)
     return jsonify(result)
+
+@app.route('/api/debug_session', methods=['GET'])
+@login_required
+def debug_session():
+    """Debug endpoint to check session contents."""
+    return jsonify({
+        'session': dict(session),
+        'keys': list(session.keys()),
+        'mfa_verified': session.get('mfa_verified', False),
+        'logged_in': session.get('logged_in', False),
+        'session_permanent': session.permanent if hasattr(session, 'permanent') else False
+    })
 
 
 if __name__ == '__main__':
