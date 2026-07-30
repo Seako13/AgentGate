@@ -205,52 +205,71 @@
         }
 
         async function login() {
-            const username = document.getElementById('username').value.trim();
-            const password = document.getElementById('password').value;
-            const totp_code = document.getElementById('totp_code').value.trim();
-            const backup_code = document.getElementById('backup_code').value.trim();
-            const errorMsg = document.getElementById('errorMsg');
-            errorMsg.style.display = 'none';
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+    const totp_code = document.getElementById('totp_code').value.trim();
+    const backup_code = document.getElementById('backup_code').value.trim();
+    const errorMsg = document.getElementById('errorMsg');
+    errorMsg.style.display = 'none';
 
-            if (!username || !password) {
-                errorMsg.textContent = 'Please enter username and password';
-                errorMsg.style.display = 'block';
-                return;
-            }
+    if (!username || !password) {
+        errorMsg.textContent = 'Please enter username and password';
+        errorMsg.style.display = 'block';
+        return;
+    }
 
-            try {
-                const payload = { username, password };
-                if (totp_code) {
-                    payload.totp_code = totp_code;
-                }
-                if (backup_code) {
-                    payload.backup_code = backup_code;
-                }
+    try {
+        const payload = { username, password };
+        if (totp_code) payload.totp_code = totp_code;
+        if (backup_code) payload.backup_code = backup_code;
 
-                const response = await fetch(`${API_URL}/api/login`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify(payload)
-                });
-                const data = await response.json();
+        // ← LOG THE REQUEST
+        console.log('[LOGIN] Sending payload:', payload);
 
-                if (data.success) {
-                    window.location.href = '/pages/dashboard.html';
-                } else if (data.mfa_required) {
-                    errorMsg.textContent = 'MFA required — please enter your TOTP code or backup code';
-                    errorMsg.style.display = 'block';
-                    document.getElementById('mfaSection').style.display = 'block';
-                } else {
-                    errorMsg.textContent = data.error || 'Invalid credentials';
-                    errorMsg.style.display = 'block';
-                }
-            } catch (error) {
-                errorMsg.textContent = 'Network error: ' + error.message;
-                errorMsg.style.display = 'block';
-                console.error('Login error:', error);
-            }
+        const response = await fetch(`${API_URL}/api/login`, {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'  // ← ADD THIS
+            },
+            credentials: 'include',
+            body: JSON.stringify(payload)
+        });
+
+        // ← LOG THE RESPONSE
+        console.log('[LOGIN] Response status:', response.status);
+        console.log('[LOGIN] Response headers:', response.headers);
+
+        // Check if response is JSON
+        const contentType = response.headers.get('content-type');
+        if (!contentType || !contentType.includes('application/json')) {
+            // Response is HTML — likely a redirect
+            const text = await response.text();
+            console.error('[LOGIN] Received HTML response:', text.substring(0, 200));
+            errorMsg.textContent = 'Server returned HTML instead of JSON. Please check logs.';
+            errorMsg.style.display = 'block';
+            return;
         }
+
+        const data = await response.json();
+        console.log('[LOGIN] Data received:', data);
+
+        if (data.success) {
+            window.location.href = '/pages/dashboard.html';
+        } else if (data.mfa_required) {
+            errorMsg.textContent = 'MFA required — please enter your TOTP code or backup code';
+            errorMsg.style.display = 'block';
+            document.getElementById('mfaSection').style.display = 'block';
+        } else {
+            errorMsg.textContent = data.error || 'Invalid credentials';
+            errorMsg.style.display = 'block';
+        }
+    } catch (error) {
+        errorMsg.textContent = 'Network error: ' + error.message;
+        errorMsg.style.display = 'block';
+        console.error('[LOGIN] Network error:', error);
+    }
+}
 
         function showBackupCode() {
             document.getElementById('mfaSection').style.display = 'none';

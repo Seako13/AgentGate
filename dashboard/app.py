@@ -109,77 +109,95 @@ def favicon():
 @app.route('/api/login', methods=['POST'])
 @limiter.limit("5 per minute")
 def login():
-    data = request.get_json()
-    username = data.get('username')
-    password = data.get('password')
-    totp_code = data.get('totp_code')
-    backup_code = data.get('backup_code')
+    # Debug: Log the request
+    print(f"[LOGIN] Request received")
 
-    if not username or not password:
-        return jsonify({'error': 'Username and password required'}), 400
+    try:
+        data = request.get_json()
+        if not data:
+            print("[LOGIN] No JSON data received")
+            return jsonify({'error': 'Invalid request'}), 400
 
-    # Step 1: Authenticate with password
-    success, role = authenticate_user(username, password)
-    if not success:
-        return jsonify({'error': 'Invalid credentials'}), 401
+        username = data.get('username')
+        password = data.get('password')
+        totp_code = data.get('totp_code')
+        backup_code = data.get('backup_code')
 
-    # Step 2: Get the FULL user object to check MFA
-    user = get_user_by_username(username)
-    if not user:
-        return jsonify({'error': 'User not found'}), 401
+        print(f"[LOGIN] Username: {username}, MFA provided: {bool(totp_code)}, Backup provided: {bool(backup_code)}")
 
-    # Step 3: Check MFA status
-    mfa_enabled = bool(user.get('totp_enabled', False))
-    totp_secret = user.get('totp_secret')
+        if not username or not password:
+            return jsonify({'error': 'Username and password required'}), 400
 
-    if mfa_enabled and totp_secret:
-        # Set pending flag BEFORE MFA verification
-        session['mfa_pending'] = True
-        session.modified = True
+        # Step 1: Authenticate with password
+        success, role = authenticate_user(username, password)
+        if not success:
+            return jsonify({'error': 'Invalid credentials'}), 401
 
-        # Step 4: MFA is required — verify TOTP or backup code
-        if totp_code:
-            from mfa import verify_totp
-            if not verify_totp(totp_secret, totp_code):
-                return jsonify({'error': 'Invalid TOTP code'}), 401
-        elif backup_code:
-            from auth import verify_mfa_backup_code
-            if not verify_mfa_backup_code(username, backup_code):
-                return jsonify({'error': 'Invalid backup code'}), 401
+        # Step 2: Get the user
+        user = get_user_by_username(username)
+        if not user:
+            return jsonify({'error': 'User not found'}), 401
+
+        # Step 3: Check MFA
+        mfa_enabled = bool(user.get('totp_enabled', False))
+        totp_secret = user.get('totp_secret')
+
+        print(f"[LOGIN] MFA enabled: {mfa_enabled}, Secret exists: {bool(totp_secret)}")
+
+        if mfa_enabled and totp_secret:
+            # MFA is required
+            if totp_code:
+                from mfa import verify_totp
+                if not verify_totp(totp_secret, totp_code):
+                    return jsonify({'error': 'Invalid TOTP code'}), 401
+            elif backup_code:
+                from auth import verify_mfa_backup_code
+                if not verify_mfa_backup_code(username, backup_code):
+                    return jsonify({'error': 'Invalid backup code'}), 401
+            else:
+                return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
+
+            # MFA verified
+            session.clear()
+            session['logged_in'] = True
+            session['username'] = username
+            session['role'] = role
+            session['mfa_verified'] = True
+            session['mfa_pending'] = False
+            session.modified = True
+
+            print(f"[LOGIN] Session created for {username} with MFA verified")
+
+            return jsonify({
+                'success': True,
+                'message': 'Login successful',
+                'role': role,
+                'mfa_verified': True
+            })
+
         else:
-            # No MFA code provided
-            return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
+            # No MFA required
+            session.clear()
+            session['logged_in'] = True
+            session['username'] = username
+            session['role'] = role
+            session['mfa_verified'] = False
+            session.modified = True
 
-        # Step 5: MFA verified — clear pending, set verified
-        session['mfa_pending'] = False
-        session['mfa_verified'] = True
-        session['logged_in'] = True
-        session['username'] = username
-        session['role'] = role
-        session.modified = True
+            print(f"[LOGIN] Session created for {username} without MFA")
 
-        return jsonify({
-            'success': True,
-            'message': 'Login successful',
-            'role': role,
-            'mfa_verified': True
-        })
+            return jsonify({
+                'success': True,
+                'message': 'Login successful (MFA not enabled)',
+                'role': role,
+                'mfa_verified': False
+            })
 
-    else:
-        # Step 6: No MFA required — create session
-        session.clear()
-        session['logged_in'] = True
-        session['username'] = username
-        session['role'] = role
-        session['mfa_verified'] = False
-
-        return jsonify({
-            'success': True,
-            'message': 'Login successful (MFA not enabled)',
-            'role': role,
-            'mfa_verified': False
-        })
-
+    except Exception as e:
+        print(f"[LOGIN] Exception: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'error': f'Server error: {str(e)}'}), 500
 @app.route('/api/logout', methods=['POST'])
 @login_required
 def logout():
