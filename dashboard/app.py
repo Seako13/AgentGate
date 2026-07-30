@@ -26,10 +26,13 @@ app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=True)
+
+# ── Rate Limiter (NO GLOBAL LIMITS) ──────────────────────────────────
 limiter = Limiter(
     app=app,
     key_func=get_remote_address,
-    default_limits=[])
+    default_limits=[]  # ← NO global limit
+)
 
 # ── Auth ──────────────────────────────────────────────────────────────────
 from auth import (
@@ -37,7 +40,7 @@ from auth import (
     api_key_required, create_user, delete_user, update_user_role, list_users,
     get_user_role, get_user_by_username, users_exist, validate_password,
     PERMISSIONS,
-    mfa_verified_required  # ← FIX 1: ADDED THIS IMPORT
+    mfa_verified_required
 )
 
 # ── Logger ──────────────────────────────────────────────────────────────
@@ -76,21 +79,18 @@ def root():
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
-    # Public pages (no auth required)
     if path in ['login.html', 'how-to.html']:
         return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
-    
-    # Protected pages — require login AND MFA
+
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
-    
-    # ← ADD THIS: Check MFA for protected pages
+
+    # ← MFA CHECK: If MFA is required but not verified, redirect to login
     if not session.get('mfa_verified', False):
-        # If MFA is required but not verified, redirect to login
-        # or show a message
         return redirect('/pages/login.html?mfa_required=true')
-    
+
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+
 @app.route('/css/<path:path>')
 def serve_css(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
@@ -109,83 +109,76 @@ def favicon():
 @app.route('/api/login', methods=['POST'])
 @limiter.limit("5 per minute")
 def login():
-# Debug: Log the request
-    print(f"[LOGIN] Request received: {request.method} {request.path}")
-    print(f"[LOGIN] Headers: {dict(request.headers)}")
-    print(f"[LOGIN] Data: {request.get_json()}")
-    try:
-        data = request.get_json()
-        if not data:
-            return jsonify({'error': 'Invalid request'}), 400
-        
-        username = data.get('username')
-        password = data.get('password')
-        totp_code = data.get('totp_code')
-        backup_code = data.get('backup_code')
-        
-        if not username or not password:
-            return jsonify({'error': 'Username and password required'}), 400
-        
-        # Step 1: Authenticate with password
-        success, role = authenticate_user(username, password)
-        if not success:
-            return jsonify({'error': 'Invalid credentials'}), 401
-        
-        # Step 2: Get the user
-        user = get_user_by_username(username)
-        if not user:
-            return jsonify({'error': 'User not found'}), 401
-        
-        # Step 3: Check MFA status
-        mfa_enabled = bool(user.get('totp_enabled', False))
-        totp_secret = user.get('totp_secret')
-        
-        if mfa_enabled and totp_secret:
-	    session['mfa_pending'] = True
-            # MFA required
-            if totp_code:
-                from mfa import verify_totp
-                if not verify_totp(totp_secret, totp_code):
-                    return jsonify({'error': 'Invalid TOTP code'}), 401
-            elif backup_code:
-                from auth import verify_mfa_backup_code
-                if not verify_mfa_backup_code(username, backup_code):
-                    return jsonify({'error': 'Invalid backup code'}), 401
-            else:
-                return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
-            
-            # MFA verified
-            session.clear()
-            session['logged_in'] = True
-            session['username'] = username
-            session['role'] = role
-	    session['mfa_pending'] = False
-            session['mfa_verified'] = True
-            
-            return jsonify({
-                'success': True,
-                'message': 'Login successful',
-                'role': role,
-                'mfa_verified': True
-            })
-        
+    data = request.get_json()
+    username = data.get('username')
+    password = data.get('password')
+    totp_code = data.get('totp_code')
+    backup_code = data.get('backup_code')
+
+    if not username or not password:
+        return jsonify({'error': 'Username and password required'}), 400
+
+    # Step 1: Authenticate with password
+    success, role = authenticate_user(username, password)
+    if not success:
+        return jsonify({'error': 'Invalid credentials'}), 401
+
+    # Step 2: Get the FULL user object to check MFA
+    user = get_user_by_username(username)
+    if not user:
+        return jsonify({'error': 'User not found'}), 401
+
+    # Step 3: Check MFA status
+    mfa_enabled = bool(user.get('totp_enabled', False))
+    totp_secret = user.get('totp_secret')
+
+    if mfa_enabled and totp_secret:
+        # Set pending flag BEFORE MFA verification
+        session['mfa_pending'] = True
+        session.modified = True
+
+        # Step 4: MFA is required — verify TOTP or backup code
+        if totp_code:
+            from mfa import verify_totp
+            if not verify_totp(totp_secret, totp_code):
+                return jsonify({'error': 'Invalid TOTP code'}), 401
+        elif backup_code:
+            from auth import verify_mfa_backup_code
+            if not verify_mfa_backup_code(username, backup_code):
+                return jsonify({'error': 'Invalid backup code'}), 401
         else:
-            # No MFA required
-            session.clear()
-            session['logged_in'] = True
-            session['username'] = username
-            session['role'] = role
-            session['mfa_verified'] = False
-            
-            return jsonify({
-                'success': True,
-                'message': 'Login successful (MFA not enabled)',
-                'role': role,
-                'mfa_verified': False
-            })
-            
-    except Exception as e:
-        return jsonify({'error': f'Server error: {str(e)}'}), 500
+            # No MFA code provided
+            return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
+
+        # Step 5: MFA verified — clear pending, set verified
+        session['mfa_pending'] = False
+        session['mfa_verified'] = True
+        session['logged_in'] = True
+        session['username'] = username
+        session['role'] = role
+        session.modified = True
+
+        return jsonify({
+            'success': True,
+            'message': 'Login successful',
+            'role': role,
+            'mfa_verified': True
+        })
+
+    else:
+        # Step 6: No MFA required — create session
+        session.clear()
+        session['logged_in'] = True
+        session['username'] = username
+        session['role'] = role
+        session['mfa_verified'] = False
+
+        return jsonify({
+            'success': True,
+            'message': 'Login successful (MFA not enabled)',
+            'role': role,
+            'mfa_verified': False
+        })
 
 @app.route('/api/logout', methods=['POST'])
 @login_required
@@ -204,35 +197,30 @@ def check_auth():
         username = session.get('username')
         role = session.get('role')
         permissions = PERMISSIONS.get(role, {})
-        
-        # ← ADD THIS: Check if MFA is pending
-        if session.get('mfa_pending', False) and not session.get('mfa_verified', False):
-            return jsonify({
-                'authenticated': True,
-                'mfa_required': True,
-                'username': username,
-                'role': role,
-                'permissions': permissions
-            })
-        
+        mfa_verified = session.get('mfa_verified', False)
+        mfa_pending = session.get('mfa_pending', False)
+
         return jsonify({
             'authenticated': True,
             'username': username,
             'role': role,
             'permissions': permissions,
-            'mfa_verified': session.get('mfa_verified', False)
+            'mfa_verified': mfa_verified,
+            'mfa_pending': mfa_pending,
+            'mfa_required': mfa_pending and not mfa_verified
         })
     return jsonify({'authenticated': False}), 401
+
 @app.route('/api/me', methods=['GET'])
 @login_required
 def get_current_user():
     if not session.get('logged_in'):
         return jsonify({'error': 'Not authenticated'}), 401
-    
+
     username = session.get('username')
     role = session.get('role')
     permissions = PERMISSIONS.get(role, {})
-    
+
     return jsonify({
         'username': username,
         'role': role,
@@ -245,23 +233,23 @@ def get_current_user():
 @app.route('/api/users', methods=['GET'])
 @login_required
 @mfa_verified_required
-@permission_required('manage_users')  # ← FIX 2: ADDED ARGUMENT
+@permission_required('manage_users')
 def list_users_route():
     return jsonify({'users': list_users()})
 
 @app.route('/api/users', methods=['POST'])
 @login_required
 @mfa_verified_required
-@permission_required('manage_users')  # ← FIX 3: ADDED MFA + PERMISSION
+@permission_required('manage_users')
 def create_user_route():
     data = request.get_json()
     username = data.get('username')
     password = data.get('password')
     role = data.get('role', 'analyst')
-    
+
     if not username or not password:
         return jsonify({'error': 'Username and password required'}), 400
-    
+
     success, msg = create_user(username, password, role)
     if success:
         return jsonify({'success': True, 'message': msg})
@@ -310,14 +298,14 @@ def debug():
         'file_exists': {},
         'connection_attempt': {}
     }
-    
+
     result['file_exists']['ca.pem'] = os.path.exists('ca.pem')
     result['file_exists']['cwd'] = os.getcwd()
     try:
         result['file_exists']['files'] = os.listdir('.')
     except:
         result['file_exists']['files'] = []
-    
+
     try:
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST', ''),
@@ -335,7 +323,7 @@ def debug():
     except Exception as e:
         result['connection_attempt']['success'] = False
         result['connection_attempt']['error'] = str(e)
-    
+
     return jsonify(result)
 
 
@@ -350,10 +338,10 @@ def debug_users():
             return jsonify({'error': 'Database connection failed'}), 500
         cursor = conn.cursor(pymysql.cursors.DictCursor)
         cursor.execute("""
-            SELECT 
-                username, 
-                role, 
-                totp_enabled, 
+            SELECT
+                username,
+                role,
+                totp_enabled,
                 CASE WHEN totp_secret IS NOT NULL AND totp_secret != '' THEN 1 ELSE 0 END as has_secret
             FROM users
         """)
@@ -367,9 +355,8 @@ def debug_users():
 # ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
-@limiter.limit("60 per minute")
 @login_required
-@mfa_verified_required  # ← FIX 4: ADDED MFA REQUIREMENT
+@mfa_verified_required
 def stats():
     feedback_stats = feedback_loop.get_stats()
     return jsonify({
@@ -380,7 +367,7 @@ def stats():
 
 @app.route('/api/retrain', methods=['POST'])
 @login_required
-@mfa_verified_required  # ← FIX 5: ADDED MFA REQUIREMENT
+@mfa_verified_required
 @permission_required('force_retrain')
 @api_key_required
 def force_retrain():
@@ -398,7 +385,7 @@ def force_retrain():
 
 @app.route('/api/process_log', methods=['POST'])
 @login_required
-@mfa_verified_required  # ← FIX 6: ADDED MFA REQUIREMENT
+@mfa_verified_required
 @permission_required('validate_incidents')
 def process_log():
     global counter
@@ -725,11 +712,11 @@ def init_db():
     """One-time database initialization."""
     import pymysql
     import os
-    
+
     try:
         with open('agentgate_production.sql', 'r') as f:
             sql = f.read()
-        
+
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST'),
             user=os.environ.get('MYSQL_USER', 'avnadmin'),
@@ -739,14 +726,14 @@ def init_db():
             ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
         )
         cursor = conn.cursor()
-        
+
         for statement in sql.split(';'):
             statement = statement.strip()
             if statement and not statement.startswith('--'):
                 cursor.execute(statement)
         conn.commit()
         conn.close()
-        
+
         return "✅ Database initialized successfully!"
     except Exception as e:
         return f"❌ Error: {str(e)}"
@@ -757,7 +744,7 @@ def migrate_mfa():
     """Add MFA columns to existing users table."""
     import pymysql
     import os
-    
+
     results = []
     try:
         conn = pymysql.connect(
@@ -769,7 +756,7 @@ def migrate_mfa():
             ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
         )
         cursor = conn.cursor()
-        
+
         columns = [
             ("totp_secret", "VARCHAR(255) NULL"),
             ("totp_enabled", "BOOLEAN DEFAULT FALSE"),
@@ -779,7 +766,7 @@ def migrate_mfa():
             ("created_by", "VARCHAR(50) NULL"),
             ("break_glass_code", "VARCHAR(255) NULL")
         ]
-        
+
         for col_name, col_def in columns:
             try:
                 cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
@@ -789,7 +776,7 @@ def migrate_mfa():
                     results.append(f"⏭️ Column already exists: {col_name}")
                 else:
                     results.append(f"❌ Error adding {col_name}: {str(e)}")
-        
+
         conn.commit()
         conn.close()
         return "<br>".join(results)
