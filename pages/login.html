@@ -190,52 +190,51 @@
     } catch (e) {}
 }
         async function login() {
-            const username = document.getElementById('username').value.trim();
-            const password = document.getElementById('password').value;
-            const totp_code = document.getElementById('totp_code').value.trim();
-            const backup_code = document.getElementById('backup_code').value.trim();
-            const errorMsg = document.getElementById('errorMsg');
-            errorMsg.style.display = 'none';
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+    const totp_code = document.getElementById('totp_code').value.trim();
+    const backup_code = document.getElementById('backup_code').value.trim();
+    const errorMsg = document.getElementById('errorMsg');
+    errorMsg.style.display = 'none';
 
-            if (!username || !password) {
-                errorMsg.textContent = 'Please enter username and password';
-                errorMsg.style.display = 'block';
-                return;
-            }
+    if (!username || !password) {
+        errorMsg.textContent = 'Please enter username and password';
+        errorMsg.style.display = 'block';
+        return;
+    }
 
-            try {
-                const payload = { username, password };
-                if (totp_code) {
-                    payload.totp_code = totp_code;
-                }
-                if (backup_code) {
-                    payload.backup_code = backup_code;
-                }
+    try {
+        const payload = { username, password };
+        if (totp_code) payload.totp_code = totp_code;
+        if (backup_code) payload.backup_code = backup_code;
 
-                const response = await fetch(`${API_URL}/api/login`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify(payload)
-                });
-                const data = await response.json();
+        const response = await fetch(`${API_URL}/api/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify(payload)
+        });
 
-                if (data.success) {
-                    window.location.href = '/pages/dashboard.html';
-                } else if (data.mfa_required) {
-                    errorMsg.textContent = 'MFA required — please enter your TOTP code or backup code';
-                    errorMsg.style.display = 'block';
-                    document.getElementById('mfaSection').style.display = 'block';
-                } else {
-                    errorMsg.textContent = data.error || 'Invalid credentials';
-                    errorMsg.style.display = 'block';
-                }
-            } catch (error) {
-                errorMsg.textContent = 'Network error: ' + error.message;
-                errorMsg.style.display = 'block';
-            }
+        // ← CHECK: If response is HTML instead of JSON, this will fail
+        const data = await response.json();
+
+        if (data.success) {
+            window.location.href = '/pages/dashboard.html';
+        } else if (data.mfa_required) {
+            errorMsg.textContent = 'MFA required — please enter your TOTP code or backup code';
+            errorMsg.style.display = 'block';
+            document.getElementById('mfaSection').style.display = 'block';
+        } else {
+            errorMsg.textContent = data.error || 'Invalid credentials';
+            errorMsg.style.display = 'block';
         }
-
+    } catch (error) {
+        // ← THE ERROR: response.json() failed because the server returned HTML
+        errorMsg.textContent = 'Network error: ' + error.message;
+        errorMsg.style.display = 'block';
+        console.error('Login error:', error);
+    }
+}
         function showBackupCode() {
             document.getElementById('mfaSection').style.display = 'none';
             document.getElementById('backupSection').style.display = 'block';
