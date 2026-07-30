@@ -73,12 +73,21 @@ def root():
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
+    # Public pages (no auth required)
     if path in ['login.html', 'how-to.html']:
         return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+    
+    # Protected pages — require login AND MFA
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
+    
+    # ← ADD THIS: Check MFA for protected pages
+    if not session.get('mfa_verified', False):
+        # If MFA is required but not verified, redirect to login
+        # or show a message
+        return redirect('/pages/login.html?mfa_required=true')
+    
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
-
 @app.route('/css/<path:path>')
 def serve_css(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)

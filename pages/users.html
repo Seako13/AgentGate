@@ -208,15 +208,24 @@
             }
         }
 
-        async function checkAuth() {
-            try {
-                const response = await fetch('/api/check_auth');
-                const data = await response.json();
-                if (!data.authenticated) window.location.href = '/pages/login.html';
-            } catch (e) {
-                window.location.href = '/pages/login.html';
-            }
+       async function checkAuth() {
+    try {
+        const response = await fetch('/api/check_auth');
+        const data = await response.json();
+        if (!data.authenticated) {
+            window.location.href = '/pages/login.html';
+            return;
         }
+        // ← ADD THIS: Check if MFA is verified
+        if (data.mfa_required || !data.mfa_verified) {
+            // MFA is required but not verified — redirect to login
+            window.location.href = '/pages/login.html?mfa_required=true';
+            return;
+        }
+    } catch (e) {
+        window.location.href = '/pages/login.html';
+    }
+}
 
         // ── User Management ────────────────────────────────────────────
         async function loadUserManagement() {
@@ -291,20 +300,25 @@
         async function loadUsers() {
             try {
                 const response = await fetch('/api/users');
+                const data = await response.json();
+                
+                if (response.status === 401) {
+                    window.location.href = '/pages/login.html';
+                    return;
+                }
                 
                 if (response.status === 403) {
+                    if (data.error && data.error.includes('MFA')) {
+                        alert('MFA verification required. Please log in again.');
+                        window.location.href = '/pages/dashboard.html';
+                        return;
+                    }
                     document.getElementById('userList').innerHTML = `
                         <div class="empty" style="color:#ff4444;">⛔ Permission denied. You need Super Admin privileges.</div>
                     `;
                     return;
                 }
 
-                if (response.status === 401) {
-                    window.location.href = '/pages/login.html';
-                    return;
-                }
-
-                const data = await response.json();
                 const container = document.getElementById('userList');
 
                 if (!data.users || data.users.length === 0) {
