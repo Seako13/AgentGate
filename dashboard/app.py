@@ -29,7 +29,7 @@ CORS(app, origins=['https://agentgate-ma1m.onrender.com'], supports_credentials=
 limiter = Limiter(
     app=app,
     key_func=get_remote_address,
-    default_limits=["200 per day", "50 per hour"],
+    default_limits=[],
     # ← ADD THIS: Return JSON for rate limit errors
     error_handler=lambda e: jsonify({'error': 'Too many requests. Please try again later.'}), 429
 )
@@ -357,6 +357,7 @@ def debug_users():
 # ── API Routes ────────────────────────────────────────────────────────────
 
 @app.route('/api/stats')
+@limiter.limit("60 per minute")
 @login_required
 @mfa_verified_required  # ← FIX 4: ADDED MFA REQUIREMENT
 def stats():
