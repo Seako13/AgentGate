@@ -83,7 +83,6 @@ PERMISSIONS = {
 def get_db_connection():
     if not os.environ.get('MYSQL_PASSWORD'):
         raise ValueError("MYSQL_PASSWORD environment variable is required but not set")
-    # ... rest of function
     try:
         conn = pymysql.connect(**DB_CONFIG)
         return conn
@@ -423,6 +422,118 @@ def get_mfa_status_for_user(username: str) -> dict:
         'backup_codes': bool(user.get('backup_codes')),
         'mfa_setup_at': user.get('mfa_setup_at')
     }
+
+# ── AUDIT LOGGING ──────────────────────────────────────────────────────────
+
+def log_audit(username, role, action, target=None, details=None, status='success'):
+    """
+    Insert-only audit logging using a dedicated database user.
+    This function is called from every route that needs auditing.
+    """
+    import pymysql
+    import json
+    from flask import request
+    
+    try:
+        # Use a dedicated DB connection with INSERT-only privileges
+        AUDIT_DB_CONFIG = {
+            'host': os.environ.get('MYSQL_HOST'),
+            'user': os.environ.get('AUDIT_DB_USER', 'agentgate_audit'),
+            'password': os.environ.get('AUDIT_DB_PASSWORD', os.environ.get('MYSQL_PASSWORD')),
+            'database': os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            'port': int(os.environ.get('MYSQL_PORT', 23546)),
+            'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        }
+        
+        # Get IP and User-Agent from request
+        ip_address = request.headers.get('X-Forwarded-For', request.remote_addr)
+        user_agent = request.headers.get('User-Agent', 'Unknown')
+        
+        conn = pymysql.connect(**AUDIT_DB_CONFIG)
+        cursor = conn.cursor()
+        
+        cursor.execute(
+            """
+            INSERT INTO audit_log 
+            (username, role, action, target, ip_address, user_agent, details, status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                username,
+                role,
+                action,
+                target,
+                ip_address,
+                user_agent,
+                json.dumps(details) if details else None,
+                status
+            )
+        )
+        conn.commit()
+        conn.close()
+        
+    except Exception as e:
+        # Fail silently — don't block operations for audit logging
+        print(f"[AUDIT] Failed to log: {e}")
+        print(f"[AUDIT] Action: {action}, User: {username}")
+
+
+def get_audit_logs(username, role, limit=100, offset=0):
+    """
+    Get audit logs with role-based visibility.
+    - Super Admin: sees all logs
+    - Analyst: sees Read-Only user actions only
+    - Read-Only: sees their own actions only
+    - LEA Observer: sees their own actions only
+    """
+    conn = get_db_connection()
+    if not conn:
+        return []
+    
+    try:
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        
+        # Role-based filtering
+        if role == 'super_admin':
+            # See everything
+            cursor.execute(
+                """
+                SELECT * FROM audit_log 
+                ORDER BY created_at DESC 
+                LIMIT %s OFFSET %s
+                """,
+                (limit, offset)
+            )
+        elif role == 'analyst':
+            # See only Read-Only user actions
+            cursor.execute(
+                """
+                SELECT * FROM audit_log 
+                WHERE role = 'read_only' 
+                ORDER BY created_at DESC 
+                LIMIT %s OFFSET %s
+                """,
+                (limit, offset)
+            )
+        else:
+            # See only their own actions
+            cursor.execute(
+                """
+                SELECT * FROM audit_log 
+                WHERE username = %s 
+                ORDER BY created_at DESC 
+                LIMIT %s OFFSET %s
+                """,
+                (username, limit, offset)
+            )
+        
+        results = cursor.fetchall()
+        conn.close()
+        return results
+    except Exception as e:
+        conn.close()
+        print(f"[AUDIT] Error fetching logs: {e}")
+        return []
 
 # ── Initialize Database ──────────────────────────────────────────────────
 init_db()
