@@ -731,11 +731,12 @@ def process_log():
 @mfa_verified_required
 @permission_required('clear_incidents')
 def clear():
+    global incident_history, counter  # ← MOVED TO TOP!
+    
     username = session.get('username')
     role = session.get('role')
     count = len(incident_history)
     
-    global incident_history, counter
     with incident_lock:
         incident_history.clear()
         counter = 0
