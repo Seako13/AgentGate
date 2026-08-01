@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentGate — Audit Log</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .audit-filters {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #0d1520;
+            border-radius: 8px;
+            border: 1px solid #1a2a3a;
+        }
+        .audit-filters select, .audit-filters input {
+            padding: 8px 14px;
+            background: #0a0e17;
+            border: 1px solid #1a2a3a;
+            border-radius: 6px;
+            color: #e0e0e0;
+            font-size: 13px;
+        }
+        .audit-filters select:focus, .audit-filters input:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+        .audit-filters button {
+            padding: 8px 20px;
+            background: linear-gradient(135deg, #00d4ff, #0099cc);
+            color: #0a0a0a;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 13px;
+            transition: all 0.3s;
+        }
+        .audit-filters button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.25);
+        }
+        .audit-filters .btn-secondary {
+            background: rgba(255,255,255,0.05);
+            color: #8899aa;
+        }
+        .audit-filters .btn-secondary:hover {
+            background: rgba(255,255,255,0.1);
+        }
+        .audit-table-container {
+            overflow-x: auto;
+        }
+        .audit-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+            min-width: 800px;
+        }
+        .audit-table th {
+            text-align: left;
+            padding: 10px 12px;
+            background: #0d1520;
+            color: #8899aa;
+            text-transform: uppercase;
+            font-size: 10px;
+            letter-spacing: 0.6px;
+            font-weight: 700;
+            border-bottom: 2px solid #1a1a1a;
+            position: sticky;
+            top: 0;
+        }
+        .audit-table td {
+            padding: 8px 12px;
+            border-bottom: 1px solid #0d0d0d;
+            vertical-align: middle;
+        }
+        .audit-table tr:hover td {
+            background: rgba(0, 212, 255, 0.02);
+        }
+        .audit-table .status-success {
+            color: #00ff88;
+            font-weight: 700;
+        }
+        .audit-table .status-failed {
+            color: #ff4444;
+            font-weight: 700;
+        }
+        .audit-table .role-badge {
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .role-super_admin { background: rgba(255,215,0,0.15); color: #ffd700; }
+        .role-analyst { background: rgba(0,212,255,0.15); color: #00d4ff; }
+        .role-read_only { background: rgba(255,255,255,0.08); color: #8899aa; }
+        .role-lea_observer { background: rgba(170,102,255,0.15); color: #aa66ff; }
+        .audit-table .action-tag {
+            padding: 2px 10px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 600;
+            background: rgba(0, 212, 255, 0.1);
+            color: #00d4ff;
+        }
+        .empty-state {
+            text-align: center;
+            color: #556677;
+            padding: 60px 0;
+        }
+        .pagination {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 20px;
+            padding: 10px 0;
+        }
+        .pagination button {
+            padding: 6px 16px;
+            background: #0a0e17;
+            border: 1px solid #1a2a3a;
+            border-radius: 4px;
+            color: #e0e0e0;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .pagination button:hover {
+            border-color: #00d4ff;
+        }
+        .pagination button:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+        .pagination .active {
+            background: #00d4ff;
+            color: #0a0a0a;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 0 20px;
+        }
+        .container h1 {
+            color: #00d4ff;
+            font-size: 28px;
+            margin-bottom: 5px;
+        }
+        .container .subtitle {
+            color: #8899aa;
+            font-size: 14px;
+            margin-bottom: 20px;
+        }
+        .nav-links .user-name { color: #00d4ff; cursor: pointer; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .nav-links .user-name:hover { background: rgba(255,68,68,0.1); color: #ff4444; }
+        .nav-links .user-name .logout-hint { display: none; color: #ff4444; }
+        .nav-links .user-name:hover .logout-hint { display: inline; }
+        .nav-links .user-name:hover .user-label { display: none; }
+        .nav-links .login-link { color: #00d4ff !important; font-weight: 700; }
+        .nav-links .login-link:hover { background: rgba(0,212,255,0.1) !important; }
+        .session-timer { color: #556677; font-size: 11px; padding: 8px 10px; opacity: 0.7; }
+        .session-timer.warning { color: #ffaa00; opacity: 1; }
+        .logout-link { color: #ff4444 !important; font-weight: 600; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; text-decoration: none; }
+        .logout-link:hover { background: rgba(255,68,68,0.1); color: #ff4444; }
+        .role-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-left: 8px; vertical-align: middle; }
+        .nav-links .user-name { color: #00d4ff; cursor: pointer; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .nav-links .user-name:hover { background: rgba(255,68,68,0.1); color: #ff4444; }
+        .nav-links .user-name .logout-hint { display: none; color: #ff4444; }
+        .nav-links .user-name:hover .logout-hint { display: inline; }
+        .nav-links .user-name:hover .user-label { display: none; }
+        .nav-links .login-link { color: #00d4ff !important; font-weight: 700; }
+        .nav-links .login-link:hover { background: rgba(0,212,255,0.1) !important; }
+        .session-timer { color: #556677; font-size: 11px; padding: 8px 10px; opacity: 0.7; }
+        .session-timer.warning { color: #ffaa00; opacity: 1; }
+        .logout-link { color: #ff4444 !important; font-weight: 600; padding: 8px 14px; border-radius: 6px; transition: all 0.2s; text-decoration: none; }
+        .logout-link:hover { background: rgba(255,68,68,0.1); color: #ff4444; }
+        @media (max-width: 768px) {
+            .audit-filters { flex-direction: column; }
+            .audit-table { font-size: 10px; min-width: 600px; }
+            .audit-table th, .audit-table td { padding: 6px 8px; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-logo">
+                <span class="logo-icon">🛡️</span>
+                <span class="logo-text">AgentGate</span>
+            </div>
+            <ul class="nav-links" id="navLinks">
+                <li id="authNavItem">
+                    <a href="/pages/login.html" id="authLink" class="login-link">🔑 Sign In</a>
+                </li>
+                <li id="roleBadgeContainer" style="display:none;">
+                    <span id="roleBadge" class="role-badge role-read_only">Loading...</span>
+                </li>
+                <li id="sessionTimer" class="session-timer">⏱️ 5:00</li>
+                <li id="logoutNavItem" style="display:none;">
+                    <a href="/logout" class="logout-link">🚪 Logout</a>
+                </li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h1>📋 Audit Log</h1>
+        <p class="subtitle">Every action is tracked — <span id="roleDisplay">loading...</span></p>
+
+        <!-- Filters -->
+        <div class="audit-filters">
+            <select id="actionFilter">
+                <option value="">All Actions</option>
+                <option value="LOGIN">Login</option>
+                <option value="LOGOUT">Logout</option>
+                <option value="PROCESS_LOG">Process Log</option>
+                <option value="VALIDATE_INCIDENT">Validate Incident</option>
+                <option value="RESOLVE_INCIDENT">Resolve Incident</option>
+                <option value="APPROVE_ACTION">Approve Action</option>
+                <option value="DENY_ACTION">Deny Action</option>
+                <option value="ADD_NOTE">Add Note</option>
+                <option value="CREATE_USER">Create User</option>
+                <option value="DELETE_USER">Delete User</option>
+                <option value="UPDATE_ROLE">Update Role</option>
+                <option value="FORCE_RETRAIN">Force Retrain</option>
+                <option value="CLEAR_INCIDENTS">Clear Incidents</option>
+                <option value="VIEW_SETTINGS">View Settings</option>
+                <option value="CHANGE_SETTINGS">Change Settings</option>
+            </select>
+            <input type="text" id="userFilter" placeholder="Filter by username...">
+            <button onclick="applyFilters()">Apply Filters</button>
+            <button class="btn-secondary" onclick="resetFilters()">Reset</button>
+            <span style="color:#556677;font-size:12px;margin-left:auto;display:flex;align-items:center;" id="logCount">0 logs</span>
+        </div>
+
+        <!-- Table -->
+        <div class="audit-table-container">
+            <table class="audit-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>User</th>
+                        <th>Role</th>
+                        <th>Action</th>
+                        <th>Target</th>
+                        <th>IP</th>
+                        <th>Status</th>
+                        <th>Timestamp</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody id="auditTableBody">
+                    <tr><td colspan="9" class="empty-state">Loading audit logs...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination -->
+        <div class="pagination">
+            <button onclick="previousPage()" id="prevPage">← Previous</button>
+            <span id="pageInfo" style="color:#8899aa;display:flex;align-items:center;">Page 1</span>
+            <button onclick="nextPage()" id="nextPage">Next →</button>
+        </div>
+    </div>
+
+    <script src="/js/audit.js"></script>
+    <script>
+        // ── Role Badge & Dynamic Navbar ──────────────────────────────
+        let sessionTimeout = 300;
+        let timerInterval = null;
+
+        const ROLE_LABELS = {
+            'super_admin': '👑 Super Admin',
+            'analyst': '🛡️ Analyst',
+            'read_only': '👁️ Read-Only',
+            'lea_observer': '⚖️ LEA Observer'
+        };
+
+        const ALL_TABS = [
+            { label: 'Home', url: '/', permission: null },
+            { label: 'Dashboard', url: '/pages/dashboard.html', permission: 'view_incidents' },
+            { label: 'Incidents', url: '/pages/incidents.html', permission: 'view_incidents' },
+            { label: 'MITRE Map', url: '/pages/mitre.html', permission: 'view_incidents' },
+            { label: 'Threat Intel', url: '/pages/threat-intel.html', permission: 'view_incidents' },
+            { label: 'Feedback', url: '/pages/feedback.html', permission: 'view_incidents' },
+            { label: 'Audit', url: '/pages/audit.html', permission: 'view_audit_log' },
+            { label: 'Settings', url: '/pages/settings.html', permission: 'change_settings' },
+            { label: 'Users', url: '/pages/users.html', permission: 'manage_users' }
+        ];
+
+        function buildNavbar(permissions) {
+            const navLinks = document.getElementById('navLinks');
+            const existingItems = navLinks.querySelectorAll('li:not([id])');
+            existingItems.forEach(el => el.remove());
+
+            let tabHtml = '';
+            const currentPath = window.location.pathname;
+
+            for (const tab of ALL_TABS) {
+                if (tab.permission === null || (permissions && permissions[tab.permission])) {
+                    const active = currentPath === tab.url ? 'active' : '';
+                    tabHtml += `<li><a href="${tab.url}" class="${active}">${tab.label}</a></li>`;
+                }
+            }
+
+            const authItem = document.getElementById('authNavItem');
+            authItem.insertAdjacentHTML('beforebegin', tabHtml);
+        }
+
+        async function updateAuthState() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                const authLink = document.getElementById('authLink');
+                const roleBadge = document.getElementById('roleBadge');
+                const badgeContainer = document.getElementById('roleBadgeContainer');
+                const logoutItem = document.getElementById('logoutNavItem');
+
+                if (data.authenticated) {
+                    const role = data.role || 'read_only';
+                    const roleLabel = ROLE_LABELS[role] || role;
+                    const roleClass = `role-${role}`;
+
+                    authLink.innerHTML = `<span class="user-name"><span class="user-label">👤 ${data.username}</span><span class="logout-hint">🔓 Logout</span></span>`;
+                    authLink.href = '#';
+                    authLink.onclick = function(e) { e.preventDefault(); logout(); };
+                    authLink.className = 'user-name';
+
+                    roleBadge.textContent = roleLabel;
+                    roleBadge.className = `role-badge ${roleClass}`;
+                    badgeContainer.style.display = 'inline-block';
+                    
+                    if (logoutItem) logoutItem.style.display = 'inline-block';
+
+                    buildNavbar(data.permissions || {});
+                    startSessionTimer();
+
+                    document.addEventListener('click', resetInactivityTimer);
+                    document.addEventListener('keydown', resetInactivityTimer);
+                    document.addEventListener('mousemove', resetInactivityTimer);
+
+                    // Update role display
+                    document.getElementById('roleDisplay').textContent = roleLabel;
+
+                } else {
+                    authLink.innerHTML = '🔑 Sign In';
+                    authLink.href = '/pages/login.html';
+                    authLink.className = 'login-link';
+                    authLink.onclick = null;
+                    badgeContainer.style.display = 'none';
+                    if (logoutItem) logoutItem.style.display = 'none';
+                    stopSessionTimer();
+                }
+            } catch (e) {
+                console.log('Auth check failed:', e);
+            }
+        }
+
+        function startSessionTimer() {
+            sessionTimeout = 300;
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.style.display = 'block';
+            timerEl.classList.remove('warning');
+
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                sessionTimeout--;
+                const mins = Math.floor(sessionTimeout / 60);
+                const secs = sessionTimeout % 60;
+                timerEl.textContent = `⏱️ ${mins}:${secs.toString().padStart(2, '0')}`;
+                if (sessionTimeout < 30) timerEl.classList.add('warning');
+                if (sessionTimeout <= 0) { clearInterval(timerInterval); logout(); }
+            }, 1000);
+        }
+
+        function stopSessionTimer() {
+            if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.textContent = '⏱️ 5:00';
+            timerEl.classList.remove('warning');
+        }
+
+        function resetInactivityTimer() {
+            if (sessionTimeout <= 0) return;
+            sessionTimeout = 300;
+            const timerEl = document.getElementById('sessionTimer');
+            timerEl.classList.remove('warning');
+        }
+
+        async function logout() {
+            try {
+                await fetch('/api/logout', { method: 'POST' });
+                stopSessionTimer();
+                document.removeEventListener('click', resetInactivityTimer);
+                document.removeEventListener('keydown', resetInactivityTimer);
+                document.removeEventListener('mousemove', resetInactivityTimer);
+                window.location.href = '/pages/login.html';
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
+        }
+
+        async function checkAuth() {
+            try {
+                const response = await fetch('/api/check_auth');
+                const data = await response.json();
+                if (!data.authenticated) window.location.href = '/pages/login.html';
+            } catch (e) {
+                window.location.href = '/pages/login.html';
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            checkAuth();
+            updateAuthState();
+            setInterval(updateAuthState, 30000);
+        });
+    </script>
+</body>
+</html>

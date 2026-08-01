@@ -111,3 +111,13 @@ def get_mfa_status(user_data: dict) -> dict:
         'setup': bool(user_data.get('totp_secret')),
         'backup_codes': bool(user_data.get('backup_codes'))
     }
+
+def verify_totp(secret: str, code: str) -> bool:
+    if not secret or not code:
+        return False
+    # ── ADD THIS ──
+    if not code.isdigit() or len(code) != 6:
+        return False
+    # ─────────────
+    totp = pyotp.TOTP(secret)
+    return totp.verify(code)

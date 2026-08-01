@@ -1,7 +1,7 @@
 import mysql.connector
 
 conn = mysql.connector.connect(
-    host='localhost',      # or your MySQL server IP
+    host='127.0.0.1',      # or your MySQL server IP
     user='root',           # your MySQL username
     password='your_password',
     database='agentgate'
