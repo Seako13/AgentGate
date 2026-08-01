@@ -127,6 +127,16 @@ def login():
         # Step 1: Authenticate with password
         success, role = authenticate_user(username, password)
         if not success:
+            # ── AUDIT: Failed login ──
+            from auth import log_audit
+            log_audit(
+                username=username,
+                role='unknown',
+                action='LOGIN',
+                target=None,
+                details={'ip': request.remote_addr, 'reason': 'Invalid credentials'},
+                status='failed'
+            )
             return jsonify({'error': 'Invalid credentials'}), 401
 
         # Step 2: Get the user
@@ -143,10 +153,30 @@ def login():
             if totp_code:
                 from mfa import verify_totp
                 if not verify_totp(totp_secret, totp_code):
+                    # ── AUDIT: Failed TOTP ──
+                    from auth import log_audit
+                    log_audit(
+                        username=username,
+                        role=role,
+                        action='LOGIN',
+                        target=None,
+                        details={'ip': request.remote_addr, 'reason': 'Invalid TOTP code'},
+                        status='failed'
+                    )
                     return jsonify({'error': 'Invalid TOTP code'}), 401
             elif backup_code:
                 from auth import verify_mfa_backup_code
                 if not verify_mfa_backup_code(username, backup_code):
+                    # ── AUDIT: Failed backup code ──
+                    from auth import log_audit
+                    log_audit(
+                        username=username,
+                        role=role,
+                        action='LOGIN',
+                        target=None,
+                        details={'ip': request.remote_addr, 'reason': 'Invalid backup code'},
+                        status='failed'
+                    )
                     return jsonify({'error': 'Invalid backup code'}), 401
             else:
                 return jsonify({'error': 'MFA required', 'mfa_required': True}), 401
@@ -167,6 +197,17 @@ def login():
             session.modified = True
 
             print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
+
+            # ── AUDIT: Successful login ──
+            from auth import log_audit
+            log_audit(
+                username=username,
+                role=role,
+                action='LOGIN',
+                target=None,
+                details={'ip': request.remote_addr},
+                status='success'
+            )
 
             return jsonify({
                 'success': True,
@@ -190,6 +231,17 @@ def login():
             session.permanent = True
             session.modified = True
 
+            # ── AUDIT: Login without MFA (legacy) ──
+            from auth import log_audit
+            log_audit(
+                username=username,
+                role=role,
+                action='LOGIN',
+                target=None,
+                details={'ip': request.remote_addr, 'mfa_enabled': False},
+                status='success'
+            )
+
             return jsonify({
                 'success': True,
                 'message': 'Login successful (MFA not enabled)',
@@ -207,6 +259,20 @@ def login():
 @login_required
 def logout():
     """Log out the current user."""
+    username = session.get('username')
+    role = session.get('role')
+    
+    # ── AUDIT: Logout ──
+    from auth import log_audit
+    log_audit(
+        username=username,
+        role=role,
+        action='LOGOUT',
+        target=None,
+        details=None,
+        status='success'
+    )
+    
     session.clear()
     return jsonify({'success': True})
 
@@ -338,6 +404,16 @@ def debug_users():
 @mfa_verified_required
 @permission_required('manage_users')
 def list_users_route():
+    # ── AUDIT: View users ──
+    from auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='VIEW_USERS',
+        target=None,
+        details=None,
+        status='success'
+    )
     return jsonify({'users': list_users()})
 
 @app.route('/api/users', methods=['POST'])
@@ -354,6 +430,18 @@ def create_user_route():
         return jsonify({'error': 'Username and password required'}), 400
 
     success, msg = create_user(username, password, role)
+    
+    # ── AUDIT: Create user ──
+    from auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='CREATE_USER',
+        target=username,
+        details={'role': role, 'success': success},
+        status='success' if success else 'failed'
+    )
+    
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
@@ -364,6 +452,18 @@ def create_user_route():
 @permission_required('manage_users')
 def delete_user_route(username):
     success, msg = delete_user(username)
+    
+    # ── AUDIT: Delete user ──
+    from auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='DELETE_USER',
+        target=username,
+        details={'success': success},
+        status='success' if success else 'failed'
+    )
+    
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
@@ -378,6 +478,18 @@ def update_user_role_route(username):
     if not new_role:
         return jsonify({'error': 'Role required'}), 400
     success, msg = update_user_role(username, new_role)
+    
+    # ── AUDIT: Update role ──
+    from auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='UPDATE_ROLE',
+        target=username,
+        details={'new_role': new_role, 'success': success},
+        status='success' if success else 'failed'
+    )
+    
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
@@ -405,6 +517,18 @@ def force_retrain():
     try:
         result = feedback_loop.run_retraining()
         stats = feedback_loop.get_stats()
+        
+        # ── AUDIT: Force retrain ──
+        from auth import log_audit
+        log_audit(
+            username=session.get('username'),
+            role=session.get('role'),
+            action='FORCE_RETRAIN',
+            target=None,
+            details={'accuracy': stats.get('accuracy')},
+            status='success' if result else 'failed'
+        )
+        
         return jsonify({
             'success': result,
             'feedback': stats,
@@ -420,6 +544,9 @@ def force_retrain():
 @permission_required('validate_incidents')
 def process_log():
     global counter
+    username = session.get('username')
+    role = session.get('role')
+    
     try:
         data = request.get_json()
         if not data:
@@ -576,6 +703,22 @@ def process_log():
         if feedback_loop.retrain_triggered:
             feedback_loop.run_retraining()
 
+        # ── AUDIT: Process log ──
+        from auth import log_audit
+        log_audit(
+            username=username,
+            role=role,
+            action='PROCESS_LOG',
+            target=result.get('incident_id'),
+            details={
+                'event_type': event.event_type,
+                'risk_score': correlation_score,
+                'band': band_result.band,
+                'action': action
+            },
+            status='success'
+        )
+
         return jsonify(result)
 
     except Exception as e:
@@ -588,11 +731,27 @@ def process_log():
 @mfa_verified_required
 @permission_required('clear_incidents')
 def clear():
+    username = session.get('username')
+    role = session.get('role')
+    count = len(incident_history)
+    
     global incident_history, counter
     with incident_lock:
         incident_history.clear()
         counter = 0
         feedback_loop.incidents = []
+    
+    # ── AUDIT: Clear incidents ──
+    from auth import log_audit
+    log_audit(
+        username=username,
+        role=role,
+        action='CLEAR_INCIDENTS',
+        target=None,
+        details={'incidents_cleared': count},
+        status='success'
+    )
+    
     return jsonify({'success': True})
 
 
@@ -601,6 +760,9 @@ def clear():
 @mfa_verified_required
 @permission_required('validate_incidents')
 def validate_incident():
+    username = session.get('username')
+    role = session.get('role')
+    
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -614,6 +776,18 @@ def validate_incident():
                 inc['outcome'] = outcome
                 inc['validated_at'] = datetime.now().isoformat()
                 feedback_loop.validate_incident(incident_id, outcome)
+                
+                # ── AUDIT: Validate incident ──
+                from auth import log_audit
+                log_audit(
+                    username=username,
+                    role=role,
+                    action='VALIDATE_INCIDENT',
+                    target=incident_id,
+                    details={'outcome': outcome},
+                    status='success'
+                )
+                
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -627,6 +801,9 @@ def validate_incident():
 @mfa_verified_required
 @permission_required('resolve_incidents')
 def resolve_incident():
+    username = session.get('username')
+    role = session.get('role')
+    
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -636,6 +813,18 @@ def resolve_incident():
                 inc['resolved'] = True
                 inc['processed'] = True
                 inc['resolved_at'] = datetime.now().isoformat()
+                
+                # ── AUDIT: Resolve incident ──
+                from auth import log_audit
+                log_audit(
+                    username=username,
+                    role=role,
+                    action='RESOLVE_INCIDENT',
+                    target=incident_id,
+                    details=None,
+                    status='success'
+                )
+                
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -649,6 +838,9 @@ def resolve_incident():
 @mfa_verified_required
 @permission_required('add_notes')
 def add_note():
+    username = session.get('username')
+    role = session.get('role')
+    
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -662,6 +854,18 @@ def add_note():
                 if 'notes' not in inc:
                     inc['notes'] = []
                 inc['notes'].append({'text': note, 'timestamp': datetime.now().isoformat()})
+                
+                # ── AUDIT: Add note ──
+                from auth import log_audit
+                log_audit(
+                    username=username,
+                    role=role,
+                    action='ADD_NOTE',
+                    target=incident_id,
+                    details={'note_preview': note[:50] + '...' if len(note) > 50 else note},
+                    status='success'
+                )
+                
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -675,6 +879,9 @@ def add_note():
 @mfa_verified_required
 @permission_required('approve_actions')
 def approve_action():
+    username = session.get('username')
+    role = session.get('role')
+    
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -684,6 +891,18 @@ def approve_action():
                 inc['approved'] = True
                 inc['processed'] = True
                 inc['approved_at'] = datetime.now().isoformat()
+                
+                # ── AUDIT: Approve action ──
+                from auth import log_audit
+                log_audit(
+                    username=username,
+                    role=role,
+                    action='APPROVE_ACTION',
+                    target=incident_id,
+                    details=None,
+                    status='success'
+                )
+                
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -721,6 +940,9 @@ def get_pending_approvals():
 @mfa_verified_required
 @permission_required('approve_actions')
 def deny_action(approval_id):
+    username = session.get('username')
+    role = session.get('role')
+    
     try:
         for inc in incident_history:
             if inc.get('incident_id') == approval_id:
@@ -728,12 +950,98 @@ def deny_action(approval_id):
                 inc['denied'] = True
                 inc['processed'] = True
                 inc['denied_at'] = datetime.now().isoformat()
+                
+                # ── AUDIT: Deny action ──
+                from auth import log_audit
+                log_audit(
+                    username=username,
+                    role=role,
+                    action='DENY_ACTION',
+                    target=approval_id,
+                    details=None,
+                    status='success'
+                )
+                
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
     except Exception as e:
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
+
+
+# ── AUDIT ROUTES ────────────────────────────────────────────────────────────
+
+@app.route('/api/audit', methods=['GET'])
+@login_required
+def get_audit():
+    """Get audit logs with role-based visibility."""
+    username = session.get('username')
+    role = session.get('role')
+    
+    # Parse pagination parameters
+    limit = request.args.get('limit', 100, type=int)
+    offset = request.args.get('offset', 0, type=int)
+    
+    # Cap limit to prevent abuse
+    if limit > 500:
+        limit = 500
+    
+    from auth import get_audit_logs
+    logs = get_audit_logs(username, role, limit, offset)
+    
+    return jsonify({
+        'logs': logs,
+        'count': len(logs),
+        'limit': limit,
+        'offset': offset,
+        'role': role
+    })
+
+
+@app.route('/api/audit/<action>', methods=['GET'])
+@login_required
+def get_audit_by_action(action):
+    """Get audit logs filtered by action."""
+    username = session.get('username')
+    role = session.get('role')
+    
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Database connection failed'}), 500
+    
+    try:
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        
+        # Build query based on role
+        query = """
+            SELECT * FROM audit_log 
+            WHERE action = %s
+        """
+        params = [action]
+        
+        if role == 'super_admin':
+            pass  # See all
+        elif role == 'analyst':
+            query += " AND role = 'read_only'"
+        else:
+            query += " AND username = %s"
+            params.append(username)
+        
+        query += " ORDER BY created_at DESC LIMIT 100"
+        
+        cursor.execute(query, params)
+        results = cursor.fetchall()
+        conn.close()
+        
+        return jsonify({
+            'logs': results,
+            'count': len(results),
+            'action': action
+        })
+    except Exception as e:
+        conn.close()
+        return jsonify({'error': str(e)}), 500
 
 
 # ── TEMPORARY: Database Initialization ──────────────────────────────
