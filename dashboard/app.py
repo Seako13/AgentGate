@@ -1187,6 +1187,59 @@ def check_tables():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/create_lockout_tables', methods=['GET'])
+@api_key_required
+def create_lockout_tables():
+    """Create lockout tables."""
+    import pymysql
+    import os
+    
+    try:
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST'),
+            user=os.environ.get('MYSQL_USER', 'avnadmin'),
+            password=os.environ.get('MYSQL_PASSWORD'),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546)),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                username VARCHAR(50) NOT NULL,
+                ip_address VARCHAR(45) NOT NULL,
+                attempt_type VARCHAR(20) DEFAULT 'password',
+                success BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_username (username),
+                INDEX idx_ip_address (ip_address),
+                INDEX idx_created_at (created_at)
+            )
+        """)
+        
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS lockouts (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                username VARCHAR(50) NOT NULL,
+                ip_address VARCHAR(45) NOT NULL,
+                lockout_reason VARCHAR(50) NOT NULL,
+                attempt_count INT DEFAULT 1,
+                locked_until TIMESTAMP NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_username (username),
+                INDEX idx_ip_address (ip_address),
+                INDEX idx_locked_until (locked_until)
+            )
+        """)
+        
+        conn.commit()
+        conn.close()
+        return "✅ Lockout tables created successfully!"
+    except Exception as e:
+        return f"❌ Error: {str(e)}"
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
