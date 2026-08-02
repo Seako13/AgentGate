@@ -141,7 +141,9 @@ def login():
         
         if not success:
             # ── STEP 3: Record failed attempt ──
+            print(f"[DEBUG] Recording failed attempt for {username} from {ip_address}")
             is_locked, duration, attempts = record_failed_attempt(username, ip_address)
+            print(f"[DEBUG] Result: is_locked={is_locked}, duration={duration}, attempts={attempts}")
             
             # ── AUDIT: Failed login ──
             from dashboard.auth import log_audit
@@ -180,6 +182,7 @@ def login():
             if totp_code:
                 from dashboard.mfa import verify_totp
                 if not verify_totp(totp_secret, totp_code):
+                    # ── AUDIT: Failed TOTP ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -193,6 +196,7 @@ def login():
             elif backup_code:
                 from dashboard.auth import verify_mfa_backup_code
                 if not verify_mfa_backup_code(username, backup_code):
+                    # ── AUDIT: Failed backup code ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -220,6 +224,8 @@ def login():
             session['mfa_pending'] = False
             session.permanent = True
             session.modified = True
+
+            print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
 
             # ── AUDIT: Successful login ──
             from dashboard.auth import log_audit
