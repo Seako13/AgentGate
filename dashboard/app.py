@@ -36,8 +36,14 @@ limiter = Limiter(
     default_limits=[]  # No global limit
 )
 
+# ── Logger ──────────────────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
+
+# ── Thread Lock for Shared State ────────────────────────────────────────
+incident_lock = Lock()
+
 # ── Auth ──────────────────────────────────────────────────────────────────
-from auth import (
+from dashboard.auth import (
     authenticate_user, login_required, permission_required, role_required,
     api_key_required, create_user, delete_user, update_user_role, list_users,
     get_user_role, get_user_by_username, users_exist, validate_password,
@@ -45,22 +51,17 @@ from auth import (
     mfa_verified_required
 )
 
-# ── Logger ──────────────────────────────────────────────────────────────
-logger = logging.getLogger(__name__)
-
-# ── Thread Lock for Shared State ────────────────────────────────────────
-incident_lock = Lock()
-
 # ── Imports ────────────────────────────────────────────────────────────────
-from event_severity import parse_auth_log, parse_nginx_log, parse_network_traffic, parse_port_scan_log, classify_event
-from correlation_engine import CorrelationEngine
-from threat_intel import ThreatIntel
-from risk_bands import get_band
-from enforcement_engine import EnforcementEngine
-from llm_reasoner import LLMReasoner
-from honeypot_router import HoneypotRouter
-from mobile_alerts import MobileAlertService
-from feedback_loop import FeedbackLoop, Incident
+
+from src.event_severity import parse_auth_log, parse_nginx_log, parse_network_traffic, parse_port_scan_log, classify_event
+from src.correlation_engine import CorrelationEngine
+from src.threat_intel import ThreatIntel
+from src.risk_bands import get_band
+from src.enforcement_engine import EnforcementEngine
+from src.llm_reasoner import LLMReasoner
+from src.honeypot_router import HoneypotRouter
+from src.mobile_alerts import MobileAlertService
+from src.feedback_loop import FeedbackLoop, Incident
 
 # ── Initialize ────────────────────────────────────────────────────────────
 correlation_engine = CorrelationEngine()
@@ -77,21 +78,28 @@ counter = 0
 
 @app.route('/')
 def root():
-    return send_from_directory(os.path.dirname(os.path.dirname(__file__)), 'index.html')
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'pages'), 'dashboard.html')
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
     if path in ['login.html', 'how-to.html']:
-        return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+        return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'pages'), path)
 
     if not session.get('logged_in'):
         return redirect('/pages/login.html')
 
-    # MFA CHECK: If MFA is required but not verified, redirect to login
     if not session.get('mfa_verified', False):
         return redirect('/pages/login.html?mfa_required=true')
 
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'pages'), path)
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'pages'), path)
+
+@app.route('/css/<path:path>')
+def serve_css(path):
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'css'), path)
+
+@app.route('/js/<path:path>')
+def serve_js(path):
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'js'), path)
 
 @app.route('/css/<path:path>')
 def serve_css(path):
