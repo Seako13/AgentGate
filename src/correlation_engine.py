@@ -4,7 +4,7 @@ AgentGate — Multi-Vector Correlation Engine (Phase 2)
 
 from datetime import datetime, timedelta
 from .config import config
-from event_severity import Event, EventType
+from src.event_severity import Event, EventType
 
 _COORDINATED_TYPES = {
     EventType.SSH_BRUTE_FORCE,
