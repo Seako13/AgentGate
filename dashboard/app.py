@@ -6,7 +6,7 @@ import os
 import sys
 import logging
 import traceback
-import pymysql 
+import pymysql
 from threading import Lock
 from datetime import datetime
 from flask import Flask, send_from_directory, request, jsonify, session, redirect
@@ -1067,48 +1067,29 @@ def deny_action(approval_id):
 
 
 # ── AUDIT ROUTES ────────────────────────────────────────────────────────────
-@app.route('/api/audit/<action>', methods=['GET'])
+@app.route('/api/audit', methods=['GET'])
 @login_required
-def get_audit_by_action(action):
+def get_audit():
     username = session.get('username')
     role = session.get('role')
 
-    from dashboard.auth import get_db_connection
-    conn = get_db_connection()
-    if not conn:
-        return jsonify({'error': 'Database connection failed'}), 500
+    limit = request.args.get('limit', 100, type=int)
+    offset = request.args.get('offset', 0, type=int)
 
-    try:
-        cursor = conn.cursor(pymysql.cursors.DictCursor)
+    if limit > 500:
+        limit = 500
 
-        query = """
-            SELECT * FROM audit_log
-            WHERE action = %s
-        """
-        params = [action]
+    from dashboard.auth import get_audit_logs
+    logs = get_audit_logs(username, role, limit, offset)
 
-        if role == 'super_admin':
-            pass
-        elif role == 'analyst':
-            query += " AND role = 'read_only'"
-        else:
-            query += " AND username = %s"
-            params.append(username)
+    return jsonify({
+        'logs': logs,
+        'count': len(logs),
+        'limit': limit,
+        'offset': offset,
+        'role': role
+    })
 
-        query += " ORDER BY created_at DESC LIMIT 100"
-
-        cursor.execute(query, params)
-        results = cursor.fetchall()
-        conn.close()
-
-        return jsonify({
-            'logs': results,
-            'count': len(results),
-            'action': action
-        })
-    except Exception as e:
-        conn.close()
-        return jsonify({'error': str(e)}), 500
 
 @app.route('/api/audit/<action>', methods=['GET'])
 @login_required
@@ -1401,7 +1382,7 @@ def check_dogfood_audit():
     """Check if dogfood audit logs exist."""
     import pymysql
     import os
-    
+
     try:
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST'),
@@ -1412,17 +1393,17 @@ def check_dogfood_audit():
             ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
         )
         cursor = conn.cursor()
-        
+
         # Check for dogfood entries
         cursor.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'DOGFOOD_LOGIN_BRUTE_FORCE'")
         dogfood_count = cursor.fetchone()[0]
-        
+
         # Get the most recent audit entries
         cursor.execute("SELECT username, role, action, target, created_at FROM audit_log ORDER BY created_at DESC LIMIT 10")
         recent = cursor.fetchall()
-        
+
         conn.close()
-        
+
         return jsonify({
             'dogfood_count': dogfood_count,
             'recent_audit_entries': [{
