@@ -125,10 +125,19 @@ def login():
 
         # ── STEP 1: Check lockout status ──
         from dashboard.auth import check_lockout_status, record_failed_attempt, clear_lockout
-        
-        ip_address = request.headers.get('X-Forwarded-For', request.remote_addr)
+
+        # Extract the first IP from X-Forwarded-For (client IP, not proxy IPs)
+        forwarded_for = request.headers.get('X-Forwarded-For')
+        if forwarded_for:
+            # Take the first IP from the comma-separated list
+            ip_address = forwarded_for.split(',')[0].strip()
+        else:
+            ip_address = request.remote_addr
+
+        print(f"[LOGIN] IP address: {ip_address}")
+
         lockout_status = check_lockout_status(username, ip_address)
-        
+
         if lockout_status['locked']:
             return jsonify({
                 'error': f'Account locked. Try again in {lockout_status["remaining_minutes"]} minutes.',
@@ -138,11 +147,13 @@ def login():
 
         # Step 2: Authenticate with password
         success, role = authenticate_user(username, password)
-        
+
         if not success:
             # ── STEP 3: Record failed attempt ──
+            print(f"[DEBUG] Recording failed attempt for {username} from {ip_address}")
             is_locked, duration, attempts = record_failed_attempt(username, ip_address)
-            
+            print(f"[DEBUG] Result: is_locked={is_locked}, duration={duration}, attempts={attempts}")
+
             # ── AUDIT: Failed login ──
             from dashboard.auth import log_audit
             log_audit(
@@ -153,7 +164,7 @@ def login():
                 details={'ip': ip_address, 'reason': 'Invalid credentials'},
                 status='failed'
             )
-            
+
             if is_locked:
                 return jsonify({
                     'error': f'Too many failed attempts. Account locked for {duration} minutes.',
@@ -180,6 +191,7 @@ def login():
             if totp_code:
                 from dashboard.mfa import verify_totp
                 if not verify_totp(totp_secret, totp_code):
+                    # ── AUDIT: Failed TOTP ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -193,6 +205,7 @@ def login():
             elif backup_code:
                 from dashboard.auth import verify_mfa_backup_code
                 if not verify_mfa_backup_code(username, backup_code):
+                    # ── AUDIT: Failed backup code ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -220,6 +233,8 @@ def login():
             session['mfa_pending'] = False
             session.permanent = True
             session.modified = True
+
+            print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
 
             # ── AUDIT: Successful login ──
             from dashboard.auth import log_audit
