@@ -141,9 +141,7 @@ def login():
         
         if not success:
             # ── STEP 3: Record failed attempt ──
-            print(f"[DEBUG] Recording failed attempt for {username} from {ip_address}")
             is_locked, duration, attempts = record_failed_attempt(username, ip_address)
-            print(f"[DEBUG] Result: is_locked={is_locked}, duration={duration}, attempts={attempts}")
             
             # ── AUDIT: Failed login ──
             from dashboard.auth import log_audit
@@ -182,7 +180,6 @@ def login():
             if totp_code:
                 from dashboard.mfa import verify_totp
                 if not verify_totp(totp_secret, totp_code):
-                    # ── AUDIT: Failed TOTP ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -196,7 +193,6 @@ def login():
             elif backup_code:
                 from dashboard.auth import verify_mfa_backup_code
                 if not verify_mfa_backup_code(username, backup_code):
-                    # ── AUDIT: Failed backup code ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -224,8 +220,6 @@ def login():
             session['mfa_pending'] = False
             session.permanent = True
             session.modified = True
-
-            print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
 
             # ── AUDIT: Successful login ──
             from dashboard.auth import log_audit
@@ -1245,6 +1239,58 @@ def create_lockout_tables():
         return "✅ Lockout tables created successfully!"
     except Exception as e:
         return f"❌ Error: {str(e)}"
+
+
+@app.route('/api/check_attempts', methods=['GET'])
+@api_key_required
+def check_attempts():
+    """Check login attempts for admin."""
+    import pymysql
+    import os
+    
+    try:
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST'),
+            user=os.environ.get('MYSQL_USER', 'avnadmin'),
+            password=os.environ.get('MYSQL_PASSWORD'),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546)),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        
+        # Check total attempts
+        cursor.execute("SELECT COUNT(*) FROM login_attempts")
+        total = cursor.fetchone()[0]
+        
+        # Check attempts for admin
+        cursor.execute("SELECT COUNT(*) FROM login_attempts WHERE username = 'admin'")
+        admin_attempts = cursor.fetchone()[0]
+        
+        # Check lockouts
+        cursor.execute("SELECT COUNT(*) FROM lockouts")
+        lockouts = cursor.fetchone()[0]
+        
+        # Get last 5 attempts
+        cursor.execute("SELECT username, ip_address, attempt_type, success, created_at FROM login_attempts ORDER BY created_at DESC LIMIT 5")
+        recent = cursor.fetchall()
+        
+        conn.close()
+        
+        return jsonify({
+            'total_attempts': total,
+            'admin_attempts': admin_attempts,
+            'lockouts': lockouts,
+            'recent_attempts': [{
+                'username': r[0],
+                'ip': r[1],
+                'type': r[2],
+                'success': r[3],
+                'time': str(r[4])
+            } for r in recent]
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
