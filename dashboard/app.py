@@ -152,48 +152,82 @@ def login():
             # ── STEP 3: Record failed attempt ──
             is_locked, duration, attempts = record_failed_attempt(username, ip_address)
             
-            # ── DOGFOOD: Feed failed login to correlation engine ──
-            if attempts >= 3:  # Only feed if it's part of a pattern
-                from datetime import datetime
-                from src.event_severity import Event, EventType
-                
-                # Create a fake event for the correlation engine
-                fake_event = Event(
-                    source_ip=ip_address,
-                    event_type=EventType.SSH_BRUTE_FORCE,
-                    severity_base=40,
-                    timestamp=datetime.now(),
-                    raw_payload={
-                        "username": username,
-                        "attempts": attempts,
-                        "source": "login_failure"
-                    },
-                    source="authentication"
-                )
-                
-                # Add to correlation engine
-                correlation_engine.add_event(fake_event)
-                correlation_engine.reclassify_window(ip_address)
-                window_result = correlation_engine.evaluate_window(ip_address)
-                dogfood_score = window_result['risk_score']
-                
-                # ── AUDIT: Dogfood incident ──
-                from dashboard.auth import log_audit
-                log_audit(
-                    username="system",
-                    role="system",
-                    action='DOGFOOD_LOGIN_BRUTE_FORCE',
-                    target=username,
-                    details={
-                        'source_ip': ip_address,
-                        'attempts': attempts,
-                        'risk_score': dogfood_score,
-                        'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL'
-                    },
-                    status='success'
-                )
-                
-                print(f"[DOGFOOD] Login brute-force detected for {username} from {ip_address} (score: {dogfood_score})")
+          # ── DOGFOOD: Feed failed login to correlation engine ──
+if attempts >= 3:
+    from datetime import datetime
+    from src.event_severity import Event, EventType
+    
+    # Create a fake event that matches the real event format
+    fake_event = Event(
+        source_ip=ip_address,
+        event_type=EventType.SSH_BRUTE_FORCE,
+        severity_base=40,
+        timestamp=datetime.now(),
+        raw_payload={"raw_line": f"Failed login brute force from {ip_address} for {username}"},
+        source="auth.log"
+    )
+    
+    # Add to correlation engine
+    correlation_engine.add_event(fake_event)
+    correlation_engine.reclassify_window(ip_address)
+    window_result = correlation_engine.evaluate_window(ip_address)
+    dogfood_score = window_result['risk_score']
+    
+    print(f"[DOGFOOD] Login brute-force detected for {username} from {ip_address} (score: {dogfood_score})")
+    
+    # ── Manually add to incident history so it shows on dashboard ──
+    with incident_lock:
+        global counter
+        counter += 1
+        dogfood_incident = {
+            'status': 'processed',
+            'incident_id': f'inc-{counter:05d}',
+            'event': {
+                'source_ip': ip_address,
+                'event_type': 'SSH_BRUTE_FORCE',
+                'severity': 40
+            },
+            'correlation_score': dogfood_score,
+            'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL',
+            'action': 'ALERT_ONLY',
+            'enforcement': {
+                'success': True,
+                'message': f'Dogfood: Login brute-force detected for {username}'
+            },
+            'known_malicious': False,
+            'mitre_technique': 'T1110',
+            'mitre_tactic': 'Credential Access',
+            'llm_reasoning': 'Brute-force detected against login page',
+            'llm_classification': 'SUSPICIOUS',
+            'llm_risk_score': dogfood_score,
+            'honeypot_reason': 'Not applicable',
+            'outcome': None,
+            'approved': False,
+            'denied': False,
+            'resolved': False,
+            'processed': False,
+            'notes': [],
+            'timestamp': datetime.now().isoformat()
+        }
+        incident_history.append(dogfood_incident)
+        
+        # ── AUDIT: Dogfood incident ──
+        from dashboard.auth import log_audit
+        log_audit(
+            username="system",
+            role="system",
+            action='DOGFOOD_LOGIN_BRUTE_FORCE',
+            target=username,
+            details={
+                'source_ip': ip_address,
+                'attempts': attempts,
+                'risk_score': dogfood_score,
+                'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL'
+            },
+            status='success'
+        )
+        
+        print(f"[DOGFOOD] Incident created: inc-{counter:05d} for {ip_address}")
 
             # ── AUDIT: Failed login ──
             from dashboard.auth import log_audit
