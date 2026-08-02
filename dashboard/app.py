@@ -1076,7 +1076,9 @@ def init_db():
     import os
 
     try:
-        with open('agentgate_production.sql', 'r') as f:
+        # Look for the SQL file in the docs folder
+        sql_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'docs', 'agentgate_production.sql')
+        with open(sql_path, 'r') as f:
             sql = f.read()
 
         conn = pymysql.connect(
@@ -1099,7 +1101,6 @@ def init_db():
         return "✅ Database initialized successfully!"
     except Exception as e:
         return f"❌ Error: {str(e)}"
-
 
 @app.route('/api/migrate_mfa', methods=['GET'])
 def migrate_mfa():
