@@ -21,7 +21,7 @@ DB_CONFIG = {
     'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
 }
 
-ROLES = ['super_admin', 'analyst', 'read_only', 'lea_observer']
+ROLES = ['super_admin', 'analyst', 'read_only', 'lea_observer', 'system']
 
 PERMISSIONS = {
     'super_admin': {
@@ -75,6 +75,20 @@ PERMISSIONS = {
         'view_settings': False,
         'change_settings': False,
         'view_audit_log': True
+    },
+
+	'system': {
+        'view_incidents': True,
+        'validate_incidents': False,
+        'resolve_incidents': False,
+        'approve_actions': False,
+        'add_notes': False,
+        'manage_users': False,
+        'force_retrain': False,
+        'clear_incidents': False,
+        'view_settings': False,
+        'change_settings': False,
+        'view_audit_log': False
     }
 }
 
