@@ -1050,7 +1050,8 @@ def deny_action(approval_id):
         return jsonify({'error': 'Internal server error'}), 500
 
 
-# ── AUDIT ROUTES ────────────────────────────────────────────────────────────@app.route('/api/audit', methods=['GET'])
+# ── AUDIT ROUTES ────────────────────────────────────────────────────────────
+@app.route('/api/audit', methods=['GET'])
 @login_required
 def get_audit():
     """Get audit logs with role-based visibility."""
