@@ -150,9 +150,50 @@ def login():
 
         if not success:
             # ── STEP 3: Record failed attempt ──
-            print(f"[DEBUG] Recording failed attempt for {username} from {ip_address}")
             is_locked, duration, attempts = record_failed_attempt(username, ip_address)
-            print(f"[DEBUG] Result: is_locked={is_locked}, duration={duration}, attempts={attempts}")
+            
+            # ── DOGFOOD: Feed failed login to correlation engine ──
+            if attempts >= 3:  # Only feed if it's part of a pattern
+                from datetime import datetime
+                from src.event_severity import Event, EventType
+                
+                # Create a fake event for the correlation engine
+                fake_event = Event(
+                    source_ip=ip_address,
+                    event_type=EventType.SSH_BRUTE_FORCE,
+                    severity_base=40,
+                    timestamp=datetime.now(),
+                    raw_payload={
+                        "username": username,
+                        "attempts": attempts,
+                        "source": "login_failure"
+                    },
+                    source="authentication"
+                )
+                
+                # Add to correlation engine
+                correlation_engine.add_event(fake_event)
+                correlation_engine.reclassify_window(ip_address)
+                window_result = correlation_engine.evaluate_window(ip_address)
+                dogfood_score = window_result['risk_score']
+                
+                # ── AUDIT: Dogfood incident ──
+                from dashboard.auth import log_audit
+                log_audit(
+                    username="system",
+                    role="system",
+                    action='DOGFOOD_LOGIN_BRUTE_FORCE',
+                    target=username,
+                    details={
+                        'source_ip': ip_address,
+                        'attempts': attempts,
+                        'risk_score': dogfood_score,
+                        'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL'
+                    },
+                    status='success'
+                )
+                
+                print(f"[DOGFOOD] Login brute-force detected for {username} from {ip_address} (score: {dogfood_score})")
 
             # ── AUDIT: Failed login ──
             from dashboard.auth import log_audit
