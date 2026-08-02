@@ -1357,6 +1357,64 @@ def test_route():
         'routes': [str(rule) for rule in app.url_map.iter_rules()]
     })
 
+# ── AUDIT: Dogfood incident ──
+print(f"[DOGFOOD] Attempting to log audit for system role...")
+from dashboard.auth import log_audit
+log_audit(
+    username="system",
+    role="system",
+    action='DOGFOOD_LOGIN_BRUTE_FORCE',
+    target=username,
+    details={
+        'source_ip': ip_address,
+        'attempts': attempts,
+        'risk_score': dogfood_score,
+        'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL'
+    },
+    status='success'
+)
+print(f"[DOGFOOD] Audit log written successfully")
+
+@app.route('/api/check_dogfood_audit', methods=['GET'])
+@api_key_required
+def check_dogfood_audit():
+    """Check if dogfood audit logs exist."""
+    import pymysql
+    import os
+    
+    try:
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST'),
+            user=os.environ.get('MYSQL_USER', 'avnadmin'),
+            password=os.environ.get('MYSQL_PASSWORD'),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546)),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        
+        # Check for dogfood entries
+        cursor.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'DOGFOOD_LOGIN_BRUTE_FORCE'")
+        dogfood_count = cursor.fetchone()[0]
+        
+        # Get the most recent audit entries
+        cursor.execute("SELECT username, role, action, target, created_at FROM audit_log ORDER BY created_at DESC LIMIT 10")
+        recent = cursor.fetchall()
+        
+        conn.close()
+        
+        return jsonify({
+            'dogfood_count': dogfood_count,
+            'recent_audit_entries': [{
+                'username': r[0],
+                'role': r[1],
+                'action': r[2],
+                'target': r[3],
+                'time': str(r[4])
+            } for r in recent]
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
