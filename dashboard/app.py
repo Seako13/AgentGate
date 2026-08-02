@@ -180,7 +180,6 @@ def login():
             if totp_code:
                 from dashboard.mfa import verify_totp
                 if not verify_totp(totp_secret, totp_code):
-                    # ── AUDIT: Failed TOTP ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -194,7 +193,6 @@ def login():
             elif backup_code:
                 from dashboard.auth import verify_mfa_backup_code
                 if not verify_mfa_backup_code(username, backup_code):
-                    # ── AUDIT: Failed backup code ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -222,8 +220,6 @@ def login():
             session['mfa_pending'] = False
             session.permanent = True
             session.modified = True
-
-            print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
 
             # ── AUDIT: Successful login ──
             from dashboard.auth import log_audit
