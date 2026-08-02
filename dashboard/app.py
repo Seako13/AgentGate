@@ -123,9 +123,26 @@ def login():
         if not username or not password:
             return jsonify({'error': 'Username and password required'}), 400
 
-        # Step 1: Authenticate with password
+        # ── STEP 1: Check lockout status ──
+        from dashboard.auth import check_lockout_status, record_failed_attempt, clear_lockout
+        
+        ip_address = request.headers.get('X-Forwarded-For', request.remote_addr)
+        lockout_status = check_lockout_status(username, ip_address)
+        
+        if lockout_status['locked']:
+            return jsonify({
+                'error': f'Account locked. Try again in {lockout_status["remaining_minutes"]} minutes.',
+                'locked': True,
+                'remaining_minutes': lockout_status['remaining_minutes']
+            }), 429
+
+        # Step 2: Authenticate with password
         success, role = authenticate_user(username, password)
+        
         if not success:
+            # ── STEP 3: Record failed attempt ──
+            is_locked, duration, attempts = record_failed_attempt(username, ip_address)
+            
             # ── AUDIT: Failed login ──
             from dashboard.auth import log_audit
             log_audit(
@@ -133,17 +150,28 @@ def login():
                 role='unknown',
                 action='LOGIN',
                 target=None,
-                details={'ip': request.remote_addr, 'reason': 'Invalid credentials'},
+                details={'ip': ip_address, 'reason': 'Invalid credentials'},
                 status='failed'
             )
-            return jsonify({'error': 'Invalid credentials'}), 401
+            
+            if is_locked:
+                return jsonify({
+                    'error': f'Too many failed attempts. Account locked for {duration} minutes.',
+                    'locked': True,
+                    'remaining_minutes': duration
+                }), 429
+            else:
+                return jsonify({'error': 'Invalid credentials'}), 401
 
-        # Step 2: Get the user
+        # ── STEP 4: Clear lockout on successful login ──
+        clear_lockout(username, ip_address)
+
+        # Step 5: Get the user
         user = get_user_by_username(username)
         if not user:
             return jsonify({'error': 'User not found'}), 401
 
-        # Step 3: Check MFA
+        # Step 6: Check MFA
         mfa_enabled = bool(user.get('totp_enabled', False))
         totp_secret = user.get('totp_secret')
 
@@ -730,7 +758,7 @@ def process_log():
 @mfa_verified_required
 @permission_required('clear_incidents')
 def clear():
-    global incident_history, counter  # ← MOVED TO TOP!
+    global incident_history, counter
     
     username = session.get('username')
     role = session.get('role')
@@ -970,9 +998,7 @@ def deny_action(approval_id):
         return jsonify({'error': 'Internal server error'}), 500
 
 
-# ── AUDIT ROUTES ────────────────────────────────────────────────────────────
-
-@app.route('/api/audit', methods=['GET'])
+# ── AUDIT ROUTES ────────────────────────────────────────────────────────────@app.route('/api/audit', methods=['GET'])
 @login_required
 def get_audit():
     """Get audit logs with role-based visibility."""
