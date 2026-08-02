@@ -499,6 +499,7 @@ def get_audit_logs(username, role, limit=100, offset=0):
     - Analyst: sees Read-Only user actions only
     - Read-Only: sees their own actions only
     - LEA Observer: sees their own actions only
+    - System: internal use only
     """
     conn = get_db_connection()
     if not conn:
@@ -509,7 +510,7 @@ def get_audit_logs(username, role, limit=100, offset=0):
         
         # Role-based filtering
         if role == 'super_admin':
-            # See everything
+            # See everything (including system logs)
             cursor.execute(
                 """
                 SELECT * FROM audit_log 
@@ -530,7 +531,7 @@ def get_audit_logs(username, role, limit=100, offset=0):
                 (limit, offset)
             )
         else:
-            # See only their own actions
+            # See only their own actions (including system if they're system)
             cursor.execute(
                 """
                 SELECT * FROM audit_log 
