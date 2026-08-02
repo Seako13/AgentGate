@@ -1230,11 +1230,22 @@ def migrate_mfa():
 
 
 @app.route('/api/setup_user_mfa/<username>', methods=['GET'])
+@login_required
 def setup_user_mfa(username):
+    """
+    Set up MFA for a user.
+    Users can set up their own MFA, or Super Admin can set up for others.
+    """
+    current_user = session.get('username')
+    current_role = session.get('role')
+    
+    # Check: user is setting up their own MFA OR is Super Admin
+    if current_user != username and current_role != 'super_admin':
+        return jsonify({'error': 'Unauthorized — you can only set up your own MFA'}), 403
+    
     from dashboard.auth import setup_mfa_for_user
     result = setup_mfa_for_user(username)
     return jsonify(result)
-
 
 @app.route('/api/check_tables', methods=['GET'])
 @api_key_required
