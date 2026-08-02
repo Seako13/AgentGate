@@ -1155,6 +1155,38 @@ def setup_user_mfa(username):
     return jsonify(result)
 
 
+@app.route('/api/check_tables', methods=['GET'])
+@api_key_required
+def check_tables():
+    """Check if lockout tables exist."""
+    import pymysql
+    import os
+    
+    try:
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST'),
+            user=os.environ.get('MYSQL_USER', 'avnadmin'),
+            password=os.environ.get('MYSQL_PASSWORD'),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546)),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        cursor.execute("SHOW TABLES LIKE 'login_attempts'")
+        login_exists = cursor.fetchone() is not None
+        
+        cursor.execute("SHOW TABLES LIKE 'lockouts'")
+        lockout_exists = cursor.fetchone() is not None
+        
+        conn.close()
+        
+        return jsonify({
+            'login_attempts_exists': login_exists,
+            'lockouts_exists': lockout_exists
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
