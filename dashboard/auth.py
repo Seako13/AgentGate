@@ -535,6 +535,192 @@ def get_audit_logs(username, role, limit=100, offset=0):
         print(f"[AUDIT] Error fetching logs: {e}")
         return []
 
+
+# ── LOCKOUT FUNCTIONS ──────────────────────────────────────────────────────
+
+def get_lockout_duration(attempt_count: int) -> int:
+    """
+    Get lockout duration in minutes based on attempt count.
+    Returns exponential backoff times.
+    """
+    if attempt_count <= 3:
+        return 15
+    elif attempt_count <= 6:
+        return 30
+    elif attempt_count <= 9:
+        return 60
+    else:
+        return 120
+
+
+def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'password'):
+    """
+    Record a failed login attempt and return lockout status.
+    Returns: (is_locked, lockout_minutes, remaining_attempts)
+    """
+    conn = get_db_connection()
+    if not conn:
+        return False, 0, 0
+    
+    try:
+        cursor = conn.cursor()
+        
+        # Insert the failed attempt
+        cursor.execute(
+            """
+            INSERT INTO login_attempts 
+            (username, ip_address, attempt_type, success) 
+            VALUES (%s, %s, %s, %s)
+            """,
+            (username, ip_address, attempt_type, 0)
+        )
+        conn.commit()
+        
+        # Count failed attempts in the last 5 minutes
+        cursor.execute(
+            """
+            SELECT COUNT(*) FROM login_attempts 
+            WHERE username = %s 
+            AND ip_address = %s 
+            AND success = 0 
+            AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)
+            """,
+            (username, ip_address)
+        )
+        count = cursor.fetchone()[0]
+        
+        # Check if already locked out
+        cursor.execute(
+            """
+            SELECT locked_until FROM lockouts 
+            WHERE username = %s 
+            AND ip_address = %s 
+            AND locked_until > NOW()
+            ORDER BY locked_until DESC 
+            LIMIT 1
+            """,
+            (username, ip_address)
+        )
+        existing_lockout = cursor.fetchone()
+        
+        if existing_lockout:
+            # Already locked out
+            conn.close()
+            return True, 0, count
+        
+        # Determine if we need to lock out
+        if count >= 3:
+            # Get the attempt count for this specific username/IP
+            cursor.execute(
+                """
+                SELECT COUNT(*) FROM login_attempts 
+                WHERE username = %s 
+                AND ip_address = %s 
+                AND success = 0 
+                AND created_at > DATE_SUB(NOW(), INTERVAL 30 MINUTE)
+                """,
+                (username, ip_address)
+            )
+            total_attempts = cursor.fetchone()[0]
+            
+            # Calculate lockout duration
+            # Use the total attempts to determine the tier
+            tier = min(total_attempts, 10)
+            duration = get_lockout_duration(tier)
+            
+            cursor.execute(
+                """
+                INSERT INTO lockouts 
+                (username, ip_address, lockout_reason, attempt_count, locked_until)
+                VALUES (%s, %s, %s, %s, DATE_ADD(NOW(), INTERVAL %s MINUTE))
+                """,
+                (username, ip_address, 'failed_password', tier, duration)
+            )
+            conn.commit()
+            conn.close()
+            return True, duration, count
+        
+        conn.close()
+        return False, 0, count
+        
+    except Exception as e:
+        conn.close()
+        print(f"[LOCKOUT] Error recording failed attempt: {e}")
+        return False, 0, 0
+
+
+def check_lockout_status(username: str, ip_address: str) -> dict:
+    """
+    Check if a user/IP is currently locked out.
+    Returns: {'locked': bool, 'remaining_minutes': int, 'reason': str}
+    """
+    conn = get_db_connection()
+    if not conn:
+        return {'locked': False, 'remaining_minutes': 0, 'reason': 'Database error'}
+    
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT locked_until, lockout_reason, attempt_count 
+            FROM lockouts 
+            WHERE username = %s 
+            AND ip_address = %s 
+            AND locked_until > NOW()
+            ORDER BY locked_until DESC 
+            LIMIT 1
+            """,
+            (username, ip_address)
+        )
+        result = cursor.fetchone()
+        conn.close()
+        
+        if result:
+            locked_until = result[0]
+            reason = result[1]
+            attempt_count = result[2]
+            remaining = (locked_until - datetime.now()).total_seconds() / 60
+            remaining = max(0, int(remaining))
+            
+            return {
+                'locked': True,
+                'remaining_minutes': remaining,
+                'reason': reason,
+                'attempt_count': attempt_count
+            }
+        
+        return {'locked': False, 'remaining_minutes': 0, 'reason': None}
+        
+    except Exception as e:
+        conn.close()
+        print(f"[LOCKOUT] Error checking lockout: {e}")
+        return {'locked': False, 'remaining_minutes': 0, 'reason': 'Error'}
+
+
+def clear_lockout(username: str, ip_address: str):
+    """Clear any active lockout for a user/IP."""
+    conn = get_db_connection()
+    if not conn:
+        return
+    
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            DELETE FROM lockouts 
+            WHERE username = %s 
+            AND ip_address = %s
+            """,
+            (username, ip_address)
+        )
+        conn.commit()
+        conn.close()
+        print(f"[LOCKOUT] Cleared lockout for {username} from {ip_address}")
+    except Exception as e:
+        conn.close()
+        print(f"[LOCKOUT] Error clearing lockout: {e}")
+
+
 # ── Initialize Database ──────────────────────────────────────────────────
 init_db()
 # seed_admin_user()  # COMMENTED OUT — admins created manually
