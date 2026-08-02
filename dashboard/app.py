@@ -1137,10 +1137,12 @@ def get_audit_by_action(action):
 # ── TEMPORARY: Database Initialization ──────────────────────────────
 @app.route('/api/init_db', methods=['GET'])
 def init_db():
+    """One-time database initialization with table listing."""
     import pymysql
     import os
 
     try:
+        # Look for the SQL file in the docs folder
         sql_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'docs', 'agentgate_production.sql')
         with open(sql_path, 'r') as f:
             sql = f.read()
@@ -1155,17 +1157,32 @@ def init_db():
         )
         cursor = conn.cursor()
 
+        # Execute the SQL file
         for statement in sql.split(';'):
             statement = statement.strip()
             if statement and not statement.startswith('--'):
                 cursor.execute(statement)
         conn.commit()
+
+        # ── NEW: Get list of tables ──
+        cursor.execute("SHOW TABLES")
+        tables = cursor.fetchall()
+        table_list = [table[0] for table in tables]
+
         conn.close()
 
-        return "✅ Database initialized successfully!"
+        # ── NEW: Return table list ──
+        return jsonify({
+            'status': 'success',
+            'message': 'Database initialized successfully!',
+            'tables': table_list,
+            'table_count': len(table_list)
+        })
     except Exception as e:
-        return f"❌ Error: {str(e)}"
-
+        return jsonify({
+            'status': 'error',
+            'message': f'Error: {str(e)}'
+        }), 500
 
 @app.route('/api/migrate_mfa', methods=['GET'])
 def migrate_mfa():
