@@ -52,7 +52,6 @@ from dashboard.auth import (
 )
 
 # ── Imports ────────────────────────────────────────────────────────────────
-
 from src.event_severity import parse_auth_log, parse_nginx_log, parse_network_traffic, parse_port_scan_log, classify_event
 from src.correlation_engine import CorrelationEngine
 from src.threat_intel import ThreatIntel
@@ -101,14 +100,6 @@ def serve_css(path):
 def serve_js(path):
     return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'js'), path)
 
-@app.route('/css/<path:path>')
-def serve_css(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'css'), path)
-
-@app.route('/js/<path:path>')
-def serve_js(path):
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'js'), path)
-
 @app.route('/favicon.ico')
 def favicon():
     return '', 204
@@ -136,7 +127,7 @@ def login():
         success, role = authenticate_user(username, password)
         if not success:
             # ── AUDIT: Failed login ──
-            from auth import log_audit
+            from dashboard.auth import log_audit
             log_audit(
                 username=username,
                 role='unknown',
@@ -159,10 +150,10 @@ def login():
         if mfa_enabled and totp_secret:
             # MFA is required
             if totp_code:
-                from mfa import verify_totp
+                from dashboard.mfa import verify_totp
                 if not verify_totp(totp_secret, totp_code):
                     # ── AUDIT: Failed TOTP ──
-                    from auth import log_audit
+                    from dashboard.auth import log_audit
                     log_audit(
                         username=username,
                         role=role,
@@ -173,10 +164,10 @@ def login():
                     )
                     return jsonify({'error': 'Invalid TOTP code'}), 401
             elif backup_code:
-                from auth import verify_mfa_backup_code
+                from dashboard.auth import verify_mfa_backup_code
                 if not verify_mfa_backup_code(username, backup_code):
                     # ── AUDIT: Failed backup code ──
-                    from auth import log_audit
+                    from dashboard.auth import log_audit
                     log_audit(
                         username=username,
                         role=role,
@@ -207,7 +198,7 @@ def login():
             print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
 
             # ── AUDIT: Successful login ──
-            from auth import log_audit
+            from dashboard.auth import log_audit
             log_audit(
                 username=username,
                 role=role,
@@ -240,7 +231,7 @@ def login():
             session.modified = True
 
             # ── AUDIT: Login without MFA (legacy) ──
-            from auth import log_audit
+            from dashboard.auth import log_audit
             log_audit(
                 username=username,
                 role=role,
@@ -271,7 +262,7 @@ def logout():
     role = session.get('role')
     
     # ── AUDIT: Logout ──
-    from auth import log_audit
+    from dashboard.auth import log_audit
     log_audit(
         username=username,
         role=role,
@@ -383,7 +374,7 @@ def debug():
 @app.route('/api/debug_users', methods=['GET'])
 @api_key_required
 def debug_users():
-    from auth import get_db_connection
+    from dashboard.auth import get_db_connection
     import pymysql
     try:
         conn = get_db_connection()
@@ -413,7 +404,7 @@ def debug_users():
 @permission_required('manage_users')
 def list_users_route():
     # ── AUDIT: View users ──
-    from auth import log_audit
+    from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
         role=session.get('role'),
@@ -440,7 +431,7 @@ def create_user_route():
     success, msg = create_user(username, password, role)
     
     # ── AUDIT: Create user ──
-    from auth import log_audit
+    from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
         role=session.get('role'),
@@ -462,7 +453,7 @@ def delete_user_route(username):
     success, msg = delete_user(username)
     
     # ── AUDIT: Delete user ──
-    from auth import log_audit
+    from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
         role=session.get('role'),
@@ -488,7 +479,7 @@ def update_user_role_route(username):
     success, msg = update_user_role(username, new_role)
     
     # ── AUDIT: Update role ──
-    from auth import log_audit
+    from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
         role=session.get('role'),
@@ -527,7 +518,7 @@ def force_retrain():
         stats = feedback_loop.get_stats()
         
         # ── AUDIT: Force retrain ──
-        from auth import log_audit
+        from dashboard.auth import log_audit
         log_audit(
             username=session.get('username'),
             role=session.get('role'),
@@ -712,7 +703,7 @@ def process_log():
             feedback_loop.run_retraining()
 
         # ── AUDIT: Process log ──
-        from auth import log_audit
+        from dashboard.auth import log_audit
         log_audit(
             username=username,
             role=role,
@@ -751,7 +742,7 @@ def clear():
         feedback_loop.incidents = []
     
     # ── AUDIT: Clear incidents ──
-    from auth import log_audit
+    from dashboard.auth import log_audit
     log_audit(
         username=username,
         role=role,
@@ -787,7 +778,7 @@ def validate_incident():
                 feedback_loop.validate_incident(incident_id, outcome)
                 
                 # ── AUDIT: Validate incident ──
-                from auth import log_audit
+                from dashboard.auth import log_audit
                 log_audit(
                     username=username,
                     role=role,
@@ -824,7 +815,7 @@ def resolve_incident():
                 inc['resolved_at'] = datetime.now().isoformat()
                 
                 # ── AUDIT: Resolve incident ──
-                from auth import log_audit
+                from dashboard.auth import log_audit
                 log_audit(
                     username=username,
                     role=role,
@@ -865,7 +856,7 @@ def add_note():
                 inc['notes'].append({'text': note, 'timestamp': datetime.now().isoformat()})
                 
                 # ── AUDIT: Add note ──
-                from auth import log_audit
+                from dashboard.auth import log_audit
                 log_audit(
                     username=username,
                     role=role,
@@ -902,7 +893,7 @@ def approve_action():
                 inc['approved_at'] = datetime.now().isoformat()
                 
                 # ── AUDIT: Approve action ──
-                from auth import log_audit
+                from dashboard.auth import log_audit
                 log_audit(
                     username=username,
                     role=role,
@@ -961,7 +952,7 @@ def deny_action(approval_id):
                 inc['denied_at'] = datetime.now().isoformat()
                 
                 # ── AUDIT: Deny action ──
-                from auth import log_audit
+                from dashboard.auth import log_audit
                 log_audit(
                     username=username,
                     role=role,
@@ -996,7 +987,7 @@ def get_audit():
     if limit > 500:
         limit = 500
     
-    from auth import get_audit_logs
+    from dashboard.auth import get_audit_logs
     logs = get_audit_logs(username, role, limit, offset)
     
     return jsonify({
@@ -1015,6 +1006,7 @@ def get_audit_by_action(action):
     username = session.get('username')
     role = session.get('role')
     
+    from dashboard.auth import get_db_connection
     conn = get_db_connection()
     if not conn:
         return jsonify({'error': 'Database connection failed'}), 500
@@ -1135,7 +1127,7 @@ def migrate_mfa():
 @app.route('/api/setup_user_mfa/<username>', methods=['GET'])
 def setup_user_mfa(username):
     """Temporary endpoint to get MFA secret and QR code for a user."""
-    from auth import setup_mfa_for_user
+    from dashboard.auth import setup_mfa_for_user
     result = setup_mfa_for_user(username)
     return jsonify(result)
 
