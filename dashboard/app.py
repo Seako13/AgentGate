@@ -129,7 +129,6 @@ def login():
         # Extract the first IP from X-Forwarded-For (client IP, not proxy IPs)
         forwarded_for = request.headers.get('X-Forwarded-For')
         if forwarded_for:
-            # Take the first IP from the comma-separated list
             ip_address = forwarded_for.split(',')[0].strip()
         else:
             ip_address = request.remote_addr
@@ -151,83 +150,83 @@ def login():
         if not success:
             # ── STEP 3: Record failed attempt ──
             is_locked, duration, attempts = record_failed_attempt(username, ip_address)
-            
-          # ── DOGFOOD: Feed failed login to correlation engine ──
-if attempts >= 3:
-    from datetime import datetime
-    from src.event_severity import Event, EventType
-    
-    # Create a fake event that matches the real event format
-    fake_event = Event(
-        source_ip=ip_address,
-        event_type=EventType.SSH_BRUTE_FORCE,
-        severity_base=40,
-        timestamp=datetime.now(),
-        raw_payload={"raw_line": f"Failed login brute force from {ip_address} for {username}"},
-        source="auth.log"
-    )
-    
-    # Add to correlation engine
-    correlation_engine.add_event(fake_event)
-    correlation_engine.reclassify_window(ip_address)
-    window_result = correlation_engine.evaluate_window(ip_address)
-    dogfood_score = window_result['risk_score']
-    
-    print(f"[DOGFOOD] Login brute-force detected for {username} from {ip_address} (score: {dogfood_score})")
-    
-    # ── Manually add to incident history so it shows on dashboard ──
-    with incident_lock:
-        global counter
-        counter += 1
-        dogfood_incident = {
-            'status': 'processed',
-            'incident_id': f'inc-{counter:05d}',
-            'event': {
-                'source_ip': ip_address,
-                'event_type': 'SSH_BRUTE_FORCE',
-                'severity': 40
-            },
-            'correlation_score': dogfood_score,
-            'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL',
-            'action': 'ALERT_ONLY',
-            'enforcement': {
-                'success': True,
-                'message': f'Dogfood: Login brute-force detected for {username}'
-            },
-            'known_malicious': False,
-            'mitre_technique': 'T1110',
-            'mitre_tactic': 'Credential Access',
-            'llm_reasoning': 'Brute-force detected against login page',
-            'llm_classification': 'SUSPICIOUS',
-            'llm_risk_score': dogfood_score,
-            'honeypot_reason': 'Not applicable',
-            'outcome': None,
-            'approved': False,
-            'denied': False,
-            'resolved': False,
-            'processed': False,
-            'notes': [],
-            'timestamp': datetime.now().isoformat()
-        }
-        incident_history.append(dogfood_incident)
-        
-        # ── AUDIT: Dogfood incident ──
-        from dashboard.auth import log_audit
-        log_audit(
-            username="system",
-            role="system",
-            action='DOGFOOD_LOGIN_BRUTE_FORCE',
-            target=username,
-            details={
-                'source_ip': ip_address,
-                'attempts': attempts,
-                'risk_score': dogfood_score,
-                'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL'
-            },
-            status='success'
-        )
-        
-        print(f"[DOGFOOD] Incident created: inc-{counter:05d} for {ip_address}")
+
+            # ── DOGFOOD: Feed failed login to correlation engine ──
+            if attempts >= 3:
+                from datetime import datetime
+                from src.event_severity import Event, EventType
+
+                # Create a fake event that matches the real event format
+                fake_event = Event(
+                    source_ip=ip_address,
+                    event_type=EventType.SSH_BRUTE_FORCE,
+                    severity_base=40,
+                    timestamp=datetime.now(),
+                    raw_payload={"raw_line": f"Failed login brute force from {ip_address} for {username}"},
+                    source="auth.log"
+                )
+
+                # Add to correlation engine
+                correlation_engine.add_event(fake_event)
+                correlation_engine.reclassify_window(ip_address)
+                window_result = correlation_engine.evaluate_window(ip_address)
+                dogfood_score = window_result['risk_score']
+
+                print(f"[DOGFOOD] Login brute-force detected for {username} from {ip_address} (score: {dogfood_score})")
+
+                # ── Manually add to incident history so it shows on dashboard ──
+                with incident_lock:
+                    global counter
+                    counter += 1
+                    dogfood_incident = {
+                        'status': 'processed',
+                        'incident_id': f'inc-{counter:05d}',
+                        'event': {
+                            'source_ip': ip_address,
+                            'event_type': 'SSH_BRUTE_FORCE',
+                            'severity': 40
+                        },
+                        'correlation_score': dogfood_score,
+                        'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL',
+                        'action': 'ALERT_ONLY',
+                        'enforcement': {
+                            'success': True,
+                            'message': f'Dogfood: Login brute-force detected for {username}'
+                        },
+                        'known_malicious': False,
+                        'mitre_technique': 'T1110',
+                        'mitre_tactic': 'Credential Access',
+                        'llm_reasoning': 'Brute-force detected against login page',
+                        'llm_classification': 'SUSPICIOUS',
+                        'llm_risk_score': dogfood_score,
+                        'honeypot_reason': 'Not applicable',
+                        'outcome': None,
+                        'approved': False,
+                        'denied': False,
+                        'resolved': False,
+                        'processed': False,
+                        'notes': [],
+                        'timestamp': datetime.now().isoformat()
+                    }
+                    incident_history.append(dogfood_incident)
+
+                    # ── AUDIT: Dogfood incident ──
+                    from dashboard.auth import log_audit
+                    log_audit(
+                        username="system",
+                        role="system",
+                        action='DOGFOOD_LOGIN_BRUTE_FORCE',
+                        target=username,
+                        details={
+                            'source_ip': ip_address,
+                            'attempts': attempts,
+                            'risk_score': dogfood_score,
+                            'band': 'WATCH' if dogfood_score < 50 else 'CONTAIN' if dogfood_score < 80 else 'CRITICAL'
+                        },
+                        status='success'
+                    )
+
+                    print(f"[DOGFOOD] Incident created: inc-{counter:05d} for {ip_address}")
 
             # ── AUDIT: Failed login ──
             from dashboard.auth import log_audit
@@ -266,7 +265,6 @@ if attempts >= 3:
             if totp_code:
                 from dashboard.mfa import verify_totp
                 if not verify_totp(totp_secret, totp_code):
-                    # ── AUDIT: Failed TOTP ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -280,7 +278,6 @@ if attempts >= 3:
             elif backup_code:
                 from dashboard.auth import verify_mfa_backup_code
                 if not verify_mfa_backup_code(username, backup_code):
-                    # ── AUDIT: Failed backup code ──
                     from dashboard.auth import log_audit
                     log_audit(
                         username=username,
@@ -311,7 +308,6 @@ if attempts >= 3:
 
             print(f"[LOGIN] DEBUG: mfa_verified = {session.get('mfa_verified')}")
 
-            # ── AUDIT: Successful login ──
             from dashboard.auth import log_audit
             log_audit(
                 username=username,
@@ -344,7 +340,6 @@ if attempts >= 3:
             session.permanent = True
             session.modified = True
 
-            # ── AUDIT: Login without MFA (legacy) ──
             from dashboard.auth import log_audit
             log_audit(
                 username=username,
@@ -374,8 +369,7 @@ def logout():
     """Log out the current user."""
     username = session.get('username')
     role = session.get('role')
-    
-    # ── AUDIT: Logout ──
+
     from dashboard.auth import log_audit
     log_audit(
         username=username,
@@ -385,7 +379,7 @@ def logout():
         details=None,
         status='success'
     )
-    
+
     session.clear()
     return jsonify({'success': True})
 
@@ -431,7 +425,6 @@ def get_current_user():
 @app.route('/api/debug_session', methods=['GET'])
 @login_required
 def debug_session():
-    """Debug endpoint to check session contents."""
     return jsonify({
         'session': dict(session),
         'keys': list(session.keys()),
@@ -517,7 +510,6 @@ def debug_users():
 @mfa_verified_required
 @permission_required('manage_users')
 def list_users_route():
-    # ── AUDIT: View users ──
     from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
@@ -543,8 +535,7 @@ def create_user_route():
         return jsonify({'error': 'Username and password required'}), 400
 
     success, msg = create_user(username, password, role)
-    
-    # ── AUDIT: Create user ──
+
     from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
@@ -554,7 +545,7 @@ def create_user_route():
         details={'role': role, 'success': success},
         status='success' if success else 'failed'
     )
-    
+
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
@@ -565,8 +556,7 @@ def create_user_route():
 @permission_required('manage_users')
 def delete_user_route(username):
     success, msg = delete_user(username)
-    
-    # ── AUDIT: Delete user ──
+
     from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
@@ -576,7 +566,7 @@ def delete_user_route(username):
         details={'success': success},
         status='success' if success else 'failed'
     )
-    
+
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
@@ -591,8 +581,7 @@ def update_user_role_route(username):
     if not new_role:
         return jsonify({'error': 'Role required'}), 400
     success, msg = update_user_role(username, new_role)
-    
-    # ── AUDIT: Update role ──
+
     from dashboard.auth import log_audit
     log_audit(
         username=session.get('username'),
@@ -602,7 +591,7 @@ def update_user_role_route(username):
         details={'new_role': new_role, 'success': success},
         status='success' if success else 'failed'
     )
-    
+
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
@@ -630,8 +619,7 @@ def force_retrain():
     try:
         result = feedback_loop.run_retraining()
         stats = feedback_loop.get_stats()
-        
-        # ── AUDIT: Force retrain ──
+
         from dashboard.auth import log_audit
         log_audit(
             username=session.get('username'),
@@ -641,7 +629,7 @@ def force_retrain():
             details={'accuracy': stats.get('accuracy')},
             status='success' if result else 'failed'
         )
-        
+
         return jsonify({
             'success': result,
             'feedback': stats,
@@ -659,7 +647,7 @@ def process_log():
     global counter
     username = session.get('username')
     role = session.get('role')
-    
+
     try:
         data = request.get_json()
         if not data:
@@ -816,7 +804,6 @@ def process_log():
         if feedback_loop.retrain_triggered:
             feedback_loop.run_retraining()
 
-        # ── AUDIT: Process log ──
         from dashboard.auth import log_audit
         log_audit(
             username=username,
@@ -845,17 +832,16 @@ def process_log():
 @permission_required('clear_incidents')
 def clear():
     global incident_history, counter
-    
+
     username = session.get('username')
     role = session.get('role')
     count = len(incident_history)
-    
+
     with incident_lock:
         incident_history.clear()
         counter = 0
         feedback_loop.incidents = []
-    
-    # ── AUDIT: Clear incidents ──
+
     from dashboard.auth import log_audit
     log_audit(
         username=username,
@@ -865,7 +851,7 @@ def clear():
         details={'incidents_cleared': count},
         status='success'
     )
-    
+
     return jsonify({'success': True})
 
 
@@ -876,7 +862,7 @@ def clear():
 def validate_incident():
     username = session.get('username')
     role = session.get('role')
-    
+
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -890,8 +876,7 @@ def validate_incident():
                 inc['outcome'] = outcome
                 inc['validated_at'] = datetime.now().isoformat()
                 feedback_loop.validate_incident(incident_id, outcome)
-                
-                # ── AUDIT: Validate incident ──
+
                 from dashboard.auth import log_audit
                 log_audit(
                     username=username,
@@ -901,7 +886,7 @@ def validate_incident():
                     details={'outcome': outcome},
                     status='success'
                 )
-                
+
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -917,7 +902,7 @@ def validate_incident():
 def resolve_incident():
     username = session.get('username')
     role = session.get('role')
-    
+
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -927,8 +912,7 @@ def resolve_incident():
                 inc['resolved'] = True
                 inc['processed'] = True
                 inc['resolved_at'] = datetime.now().isoformat()
-                
-                # ── AUDIT: Resolve incident ──
+
                 from dashboard.auth import log_audit
                 log_audit(
                     username=username,
@@ -938,7 +922,7 @@ def resolve_incident():
                     details=None,
                     status='success'
                 )
-                
+
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -954,7 +938,7 @@ def resolve_incident():
 def add_note():
     username = session.get('username')
     role = session.get('role')
-    
+
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -968,8 +952,7 @@ def add_note():
                 if 'notes' not in inc:
                     inc['notes'] = []
                 inc['notes'].append({'text': note, 'timestamp': datetime.now().isoformat()})
-                
-                # ── AUDIT: Add note ──
+
                 from dashboard.auth import log_audit
                 log_audit(
                     username=username,
@@ -979,7 +962,7 @@ def add_note():
                     details={'note_preview': note[:50] + '...' if len(note) > 50 else note},
                     status='success'
                 )
-                
+
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -995,7 +978,7 @@ def add_note():
 def approve_action():
     username = session.get('username')
     role = session.get('role')
-    
+
     try:
         data = request.get_json()
         incident_id = data.get('incident_id')
@@ -1005,8 +988,7 @@ def approve_action():
                 inc['approved'] = True
                 inc['processed'] = True
                 inc['approved_at'] = datetime.now().isoformat()
-                
-                # ── AUDIT: Approve action ──
+
                 from dashboard.auth import log_audit
                 log_audit(
                     username=username,
@@ -1016,7 +998,7 @@ def approve_action():
                     details=None,
                     status='success'
                 )
-                
+
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -1056,7 +1038,7 @@ def get_pending_approvals():
 def deny_action(approval_id):
     username = session.get('username')
     role = session.get('role')
-    
+
     try:
         for inc in incident_history:
             if inc.get('incident_id') == approval_id:
@@ -1064,8 +1046,7 @@ def deny_action(approval_id):
                 inc['denied'] = True
                 inc['processed'] = True
                 inc['denied_at'] = datetime.now().isoformat()
-                
-                # ── AUDIT: Deny action ──
+
                 from dashboard.auth import log_audit
                 log_audit(
                     username=username,
@@ -1075,7 +1056,7 @@ def deny_action(approval_id):
                     details=None,
                     status='success'
                 )
-                
+
                 return jsonify({'success': True, 'incident': inc})
 
         return jsonify({'error': 'Incident not found'}), 404
@@ -1088,21 +1069,18 @@ def deny_action(approval_id):
 @app.route('/api/audit', methods=['GET'])
 @login_required
 def get_audit():
-    """Get audit logs with role-based visibility."""
     username = session.get('username')
     role = session.get('role')
-    
-    # Parse pagination parameters
+
     limit = request.args.get('limit', 100, type=int)
     offset = request.args.get('offset', 0, type=int)
-    
-    # Cap limit to prevent abuse
+
     if limit > 500:
         limit = 500
-    
+
     from dashboard.auth import get_audit_logs
     logs = get_audit_logs(username, role, limit, offset)
-    
+
     return jsonify({
         'logs': logs,
         'count': len(logs),
@@ -1115,39 +1093,37 @@ def get_audit():
 @app.route('/api/audit/<action>', methods=['GET'])
 @login_required
 def get_audit_by_action(action):
-    """Get audit logs filtered by action."""
     username = session.get('username')
     role = session.get('role')
-    
+
     from dashboard.auth import get_db_connection
     conn = get_db_connection()
     if not conn:
         return jsonify({'error': 'Database connection failed'}), 500
-    
+
     try:
         cursor = conn.cursor(pymysql.cursors.DictCursor)
-        
-        # Build query based on role
+
         query = """
-            SELECT * FROM audit_log 
+            SELECT * FROM audit_log
             WHERE action = %s
         """
         params = [action]
-        
+
         if role == 'super_admin':
-            pass  # See all
+            pass
         elif role == 'analyst':
             query += " AND role = 'read_only'"
         else:
             query += " AND username = %s"
             params.append(username)
-        
+
         query += " ORDER BY created_at DESC LIMIT 100"
-        
+
         cursor.execute(query, params)
         results = cursor.fetchall()
         conn.close()
-        
+
         return jsonify({
             'logs': results,
             'count': len(results),
@@ -1159,15 +1135,12 @@ def get_audit_by_action(action):
 
 
 # ── TEMPORARY: Database Initialization ──────────────────────────────
-# REMOVE THESE AFTER RUNNING ONCE!
 @app.route('/api/init_db', methods=['GET'])
 def init_db():
-    """One-time database initialization."""
     import pymysql
     import os
 
     try:
-        # Look for the SQL file in the docs folder
         sql_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'docs', 'agentgate_production.sql')
         with open(sql_path, 'r') as f:
             sql = f.read()
@@ -1193,9 +1166,9 @@ def init_db():
     except Exception as e:
         return f"❌ Error: {str(e)}"
 
+
 @app.route('/api/migrate_mfa', methods=['GET'])
 def migrate_mfa():
-    """Add MFA columns to existing users table."""
     import pymysql
     import os
 
@@ -1240,7 +1213,6 @@ def migrate_mfa():
 
 @app.route('/api/setup_user_mfa/<username>', methods=['GET'])
 def setup_user_mfa(username):
-    """Temporary endpoint to get MFA secret and QR code for a user."""
     from dashboard.auth import setup_mfa_for_user
     result = setup_mfa_for_user(username)
     return jsonify(result)
@@ -1249,10 +1221,9 @@ def setup_user_mfa(username):
 @app.route('/api/check_tables', methods=['GET'])
 @api_key_required
 def check_tables():
-    """Check if lockout tables exist."""
     import pymysql
     import os
-    
+
     try:
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST'),
@@ -1265,12 +1236,12 @@ def check_tables():
         cursor = conn.cursor()
         cursor.execute("SHOW TABLES LIKE 'login_attempts'")
         login_exists = cursor.fetchone() is not None
-        
+
         cursor.execute("SHOW TABLES LIKE 'lockouts'")
         lockout_exists = cursor.fetchone() is not None
-        
+
         conn.close()
-        
+
         return jsonify({
             'login_attempts_exists': login_exists,
             'lockouts_exists': lockout_exists
@@ -1278,13 +1249,13 @@ def check_tables():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+
 @app.route('/api/create_lockout_tables', methods=['GET'])
 @api_key_required
 def create_lockout_tables():
-    """Create lockout tables."""
     import pymysql
     import os
-    
+
     try:
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST'),
@@ -1295,7 +1266,7 @@ def create_lockout_tables():
             ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
         )
         cursor = conn.cursor()
-        
+
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS login_attempts (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -1309,7 +1280,7 @@ def create_lockout_tables():
                 INDEX idx_created_at (created_at)
             )
         """)
-        
+
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS lockouts (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -1324,7 +1295,7 @@ def create_lockout_tables():
                 INDEX idx_locked_until (locked_until)
             )
         """)
-        
+
         conn.commit()
         conn.close()
         return "✅ Lockout tables created successfully!"
@@ -1335,10 +1306,9 @@ def create_lockout_tables():
 @app.route('/api/check_attempts', methods=['GET'])
 @api_key_required
 def check_attempts():
-    """Check login attempts for admin."""
     import pymysql
     import os
-    
+
     try:
         conn = pymysql.connect(
             host=os.environ.get('MYSQL_HOST'),
@@ -1349,25 +1319,21 @@ def check_attempts():
             ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
         )
         cursor = conn.cursor()
-        
-        # Check total attempts
+
         cursor.execute("SELECT COUNT(*) FROM login_attempts")
         total = cursor.fetchone()[0]
-        
-        # Check attempts for admin
+
         cursor.execute("SELECT COUNT(*) FROM login_attempts WHERE username = 'admin'")
         admin_attempts = cursor.fetchone()[0]
-        
-        # Check lockouts
+
         cursor.execute("SELECT COUNT(*) FROM lockouts")
         lockouts = cursor.fetchone()[0]
-        
-        # Get last 5 attempts
+
         cursor.execute("SELECT username, ip_address, attempt_type, success, created_at FROM login_attempts ORDER BY created_at DESC LIMIT 5")
         recent = cursor.fetchall()
-        
+
         conn.close()
-        
+
         return jsonify({
             'total_attempts': total,
             'admin_attempts': admin_attempts,
@@ -1383,13 +1349,14 @@ def check_attempts():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+
 @app.route('/api/test_route', methods=['GET'])
 def test_route():
-    """Test route to confirm app is running."""
     return jsonify({
         'status': 'running',
         'routes': [str(rule) for rule in app.url_map.iter_rules()]
     })
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
