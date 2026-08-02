@@ -3,15 +3,18 @@
 let currentPage = 0;
 const pageSize = 50;
 let totalLogs = 0;
-let currentFilters = { action: '', user: '' };
+let currentFilters = {};
 
-async function loadAuditLogs(page = 0, filters = { action: '', user: '' }) {
+// ── LOAD AUDIT LOGS ──
+async function loadAuditLogs(page = 0, filters = {}) {
     const offset = page * pageSize;
-    let url = `/api/audit?limit=${pageSize}&offset=${offset}`;
     
-    if (filters.action) {
-        // Use the action-specific endpoint
-        url = `/api/audit/${filters.action}`;
+    // Build URL with filters
+    let url = `/api/audit?limit=${pageSize}&offset=${offset}`;
+    for (const [key, value] of Object.entries(filters)) {
+        if (value) {
+            url += `&${key}=${encodeURIComponent(value)}`;
+        }
     }
     
     try {
@@ -43,6 +46,7 @@ async function loadAuditLogs(page = 0, filters = { action: '', user: '' }) {
     }
 }
 
+// ── RENDER TABLE ──
 function renderAuditTable(logs) {
     const tbody = document.getElementById('auditTableBody');
     
@@ -76,6 +80,7 @@ function renderAuditTable(logs) {
     tbody.innerHTML = html;
 }
 
+// ── PAGINATION ──
 function updatePagination(page) {
     currentPage = page;
     const totalPages = Math.ceil(totalLogs / pageSize);
@@ -98,21 +103,43 @@ function previousPage() {
     }
 }
 
+// ── FILTERS ──
 function applyFilters() {
-    const action = document.getElementById('actionFilter').value;
-    const user = document.getElementById('userFilter').value.trim();
-    currentFilters = { action, user };
+    const filters = {
+        action: document.getElementById('actionFilter').value,
+        target_user: document.getElementById('targetUserFilter').value.trim(),
+        status: document.getElementById('statusFilter').value,
+        date_from: document.getElementById('dateFrom').value,
+        date_to: document.getElementById('dateTo').value
+    };
+    
+    // Remove empty filters
+    Object.keys(filters).forEach(key => {
+        if (!filters[key]) delete filters[key];
+    });
+    
+    currentFilters = filters;
     loadAuditLogs(0, currentFilters);
 }
 
 function resetFilters() {
     document.getElementById('actionFilter').value = '';
-    document.getElementById('userFilter').value = '';
-    currentFilters = { action: '', user: '' };
-    loadAuditLogs(0, currentFilters);
+    document.getElementById('targetUserFilter').value = '';
+    document.getElementById('statusFilter').value = '';
+    document.getElementById('dateFrom').value = '';
+    document.getElementById('dateTo').value = '';
+    currentFilters = {};
+    loadAuditLogs(0, {});
 }
 
-// Load on page load
+// ── EXPOSE GLOBALLY ──
+window.loadAuditLogs = loadAuditLogs;
+window.applyFilters = applyFilters;
+window.resetFilters = resetFilters;
+window.nextPage = nextPage;
+window.previousPage = previousPage;
+
+// ── LOAD ON PAGE LOAD ──
 document.addEventListener('DOMContentLoaded', function() {
-    loadAuditLogs(0, { action: '', user: '' });
+    loadAuditLogs(0, {});
 });

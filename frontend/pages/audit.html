@@ -235,6 +235,43 @@
             <span style="color:#556677;font-size:12px;margin-left:auto;display:flex;align-items:center;" id="logCount">0 logs</span>
         </div>
 
+
+	<!-- Filters -->
+<div class="audit-filters">
+    <select id="actionFilter">
+        <option value="">All Actions</option>
+        <option value="LOGIN">Login</option>
+        <option value="LOGOUT">Logout</option>
+        <option value="PROCESS_LOG">Process Log</option>
+        <option value="VALIDATE_INCIDENT">Validate Incident</option>
+        <option value="RESOLVE_INCIDENT">Resolve Incident</option>
+        <option value="APPROVE_ACTION">Approve Action</option>
+        <option value="DENY_ACTION">Deny Action</option>
+        <option value="ADD_NOTE">Add Note</option>
+        <option value="CREATE_USER">Create User</option>
+        <option value="DELETE_USER">Delete User</option>
+        <option value="UPDATE_ROLE">Update Role</option>
+        <option value="FORCE_RETRAIN">Force Retrain</option>
+        <option value="CLEAR_INCIDENTS">Clear Incidents</option>
+        <option value="DOGFOOD_LOGIN_BRUTE_FORCE">Dogfood</option>
+    </select>
+    
+    <input type="text" id="targetUserFilter" placeholder="Filter by target user...">
+    
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="success">Success</option>
+        <option value="failed">Failed</option>
+    </select>
+    
+    <input type="date" id="dateFrom" placeholder="From">
+    <input type="date" id="dateTo" placeholder="To">
+    
+    <button onclick="applyFilters()">Apply Filters</button>
+    <button class="btn-secondary" onclick="resetFilters()">Reset</button>
+    <span id="logCount" style="color:#556677;font-size:12px;margin-left:auto;display:flex;align-items:center;">0 logs</span>
+</div>
+	
         <!-- Table -->
         <div class="audit-table-container">
             <table class="audit-table">

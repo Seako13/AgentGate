@@ -492,14 +492,16 @@ def log_audit(username, role, action, target=None, details=None, status='success
         print(f"[AUDIT] Action: {action}, User: {username}")
 
 
-def get_audit_logs(username, role, limit=100, offset=0):
+def get_audit_logs(username, role, limit=100, offset=0, filters=None):
     """
-    Get audit logs with role-based visibility.
-    - Super Admin: sees all logs
-    - Analyst: sees Read-Only user actions only
-    - Read-Only: sees their own actions only
-    - LEA Observer: sees their own actions only
-    - System: internal use only
+    Get audit logs with role-based visibility and optional filters.
+    
+    Filters:
+        - action: filter by action type (LOGIN, CREATE_USER, etc.)
+        - target_user: filter by target username
+        - status: filter by status (success, failed)
+        - date_from: filter by start date
+        - date_to: filter by end date
     """
     conn = get_db_connection()
     if not conn:
@@ -508,47 +510,52 @@ def get_audit_logs(username, role, limit=100, offset=0):
     try:
         cursor = conn.cursor(pymysql.cursors.DictCursor)
         
+        # Base query
+        query = "SELECT * FROM audit_log WHERE 1=1"
+        params = []
+        
         # Role-based filtering
         if role == 'super_admin':
-            # See everything (including system logs)
-            cursor.execute(
-                """
-                SELECT * FROM audit_log 
-                ORDER BY created_at DESC 
-                LIMIT %s OFFSET %s
-                """,
-                (limit, offset)
-            )
+            pass  # See all
         elif role == 'analyst':
-            # See only Read-Only user actions
-            cursor.execute(
-                """
-                SELECT * FROM audit_log 
-                WHERE role = 'read_only' 
-                ORDER BY created_at DESC 
-                LIMIT %s OFFSET %s
-                """,
-                (limit, offset)
-            )
+            query += " AND role = 'read_only'"
         else:
-            # See only their own actions (including system if they're system)
-            cursor.execute(
-                """
-                SELECT * FROM audit_log 
-                WHERE username = %s 
-                ORDER BY created_at DESC 
-                LIMIT %s OFFSET %s
-                """,
-                (username, limit, offset)
-            )
+            query += " AND username = %s"
+            params.append(username)
         
+        # ── FILTERS ──
+        if filters:
+            if filters.get('action'):
+                query += " AND action = %s"
+                params.append(filters['action'])
+            
+            if filters.get('target_user'):
+                query += " AND target = %s"
+                params.append(filters['target_user'])
+            
+            if filters.get('status'):
+                query += " AND status = %s"
+                params.append(filters['status'])
+            
+            if filters.get('date_from'):
+                query += " AND created_at >= %s"
+                params.append(filters['date_from'])
+            
+            if filters.get('date_to'):
+                query += " AND created_at <= %s"
+                params.append(filters['date_to'])
+        
+        query += " ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
+        
+        cursor.execute(query, params)
         results = cursor.fetchall()
         conn.close()
         return results
     except Exception as e:
         conn.close()
         print(f"[AUDIT] Error fetching logs: {e}")
-        return []
+        return []                     
 
 
 # ── LOCKOUT FUNCTIONS ──────────────────────────────────────────────────────

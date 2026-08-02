@@ -1070,26 +1070,39 @@ def deny_action(approval_id):
 @app.route('/api/audit', methods=['GET'])
 @login_required
 def get_audit():
+    """Get audit logs with role-based visibility and filters."""
     username = session.get('username')
     role = session.get('role')
-
+    
+    # Pagination
     limit = request.args.get('limit', 100, type=int)
     offset = request.args.get('offset', 0, type=int)
-
+    
+    # ── FILTERS ──
+    filters = {
+        'action': request.args.get('action'),
+        'target_user': request.args.get('target_user'),
+        'status': request.args.get('status'),
+        'date_from': request.args.get('date_from'),
+        'date_to': request.args.get('date_to')
+    }
+    # Remove None values
+    filters = {k: v for k, v in filters.items() if v}
+    
     if limit > 500:
         limit = 500
-
+    
     from dashboard.auth import get_audit_logs
-    logs = get_audit_logs(username, role, limit, offset)
-
+    logs = get_audit_logs(username, role, limit, offset, filters)
+    
     return jsonify({
         'logs': logs,
         'count': len(logs),
         'limit': limit,
         'offset': offset,
-        'role': role
+        'role': role,
+        'filters': filters
     })
-
 
 @app.route('/api/audit/<action>', methods=['GET'])
 @login_required
