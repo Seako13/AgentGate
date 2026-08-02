@@ -3,7 +3,7 @@ Tests for llm_reasoner.py
 """
 
 import os
-from llm_reasoner import LLMReasoner, LLMResponse
+from src.llm_reasoner import LLMReasoner, LLMResponse
 
 
 def test_llm_reasoner_initialization():

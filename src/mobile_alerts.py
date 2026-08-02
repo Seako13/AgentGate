@@ -8,7 +8,7 @@ from datetime import datetime
 from dataclasses import dataclass
 from typing import Optional
 
-from config import config
+from .config import config
 
 logger = logging.getLogger(__name__)
 

@@ -330,7 +330,7 @@ def seed_admin_user():
 
 # ── MFA Functions ──────────────────────────────────────────────────────────
 
-from mfa import (
+from dashboard.mfa import (
     generate_totp_secret,
     generate_qr_code,
     hash_backup_codes,

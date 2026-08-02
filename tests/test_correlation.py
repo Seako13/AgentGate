@@ -3,8 +3,8 @@ Tests for correlation_engine.py
 """
 
 from datetime import datetime, timedelta
-from event_severity import Event, EventType
-from correlation_engine import CorrelationEngine
+from src.event_severity import Event, EventType
+from src.correlation_engine import CorrelationEngine
 
 
 def make_event(ip, event_type, severity, ts=None):

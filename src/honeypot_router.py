@@ -8,7 +8,7 @@ Runs **before** enforcement for Critical-band events (Section 5 precedence).
 from dataclasses import dataclass
 from typing import Optional
 
-from config import config
+from .config import config
 
 
 @dataclass

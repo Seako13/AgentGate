@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 
-from config import config
+from .config import config
 
 logger = logging.getLogger(__name__)
 

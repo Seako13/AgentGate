@@ -2,8 +2,8 @@
 Tests for enforcement_engine.py — Phase 5
 """
 
-from enforcement_engine import EnforcementEngine, Action
-from risk_bands import Band
+from src.enforcement_engine import EnforcementEngine, Action
+from src.risk_bands import Band
 
 
 def test_log_only():

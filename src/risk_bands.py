@@ -3,7 +3,7 @@ AgentGate — Risk Bands & Enforcement Mapping
 """
 
 from dataclasses import dataclass
-from config import config
+from .config import config
 
 
 class Band:

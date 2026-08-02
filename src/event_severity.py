@@ -4,7 +4,7 @@ AgentGate — Event Schema & Log Parsers (Phase 2 + Phase 3)
 
 import re
 from datetime import datetime
-from config import config
+from .config import config
 
 
 class EventType:

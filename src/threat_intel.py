@@ -6,7 +6,7 @@ import os
 import requests
 from datetime import datetime, timedelta
 from dataclasses import dataclass
-from config import config
+from .config import config
 
 
 @dataclass

@@ -3,7 +3,7 @@ Tests for feedback_loop.py — Phase 5
 """
 
 from datetime import datetime
-from feedback_loop import FeedbackLoop, Incident, IncidentOutcome
+from src.feedback_loop import FeedbackLoop, Incident, IncidentOutcome
 
 
 def test_add_incident():

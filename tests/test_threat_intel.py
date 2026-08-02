@@ -2,7 +2,7 @@
 Tests for threat_intel.py
 """
 
-from threat_intel import ThreatIntel
+from src.threat_intel import ThreatIntel
 
 
 def test_known_malicious_ip():
