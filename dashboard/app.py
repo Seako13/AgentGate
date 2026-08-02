@@ -6,6 +6,7 @@ import os
 import sys
 import logging
 import traceback
+import pymysql 
 from threading import Lock
 from datetime import datetime
 from flask import Flask, send_from_directory, request, jsonify, session, redirect
@@ -1066,29 +1067,48 @@ def deny_action(approval_id):
 
 
 # ── AUDIT ROUTES ────────────────────────────────────────────────────────────
-@app.route('/api/audit', methods=['GET'])
+@app.route('/api/audit/<action>', methods=['GET'])
 @login_required
-def get_audit():
+def get_audit_by_action(action):
     username = session.get('username')
     role = session.get('role')
 
-    limit = request.args.get('limit', 100, type=int)
-    offset = request.args.get('offset', 0, type=int)
+    from dashboard.auth import get_db_connection
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Database connection failed'}), 500
 
-    if limit > 500:
-        limit = 500
+    try:
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
 
-    from dashboard.auth import get_audit_logs
-    logs = get_audit_logs(username, role, limit, offset)
+        query = """
+            SELECT * FROM audit_log
+            WHERE action = %s
+        """
+        params = [action]
 
-    return jsonify({
-        'logs': logs,
-        'count': len(logs),
-        'limit': limit,
-        'offset': offset,
-        'role': role
-    })
+        if role == 'super_admin':
+            pass
+        elif role == 'analyst':
+            query += " AND role = 'read_only'"
+        else:
+            query += " AND username = %s"
+            params.append(username)
 
+        query += " ORDER BY created_at DESC LIMIT 100"
+
+        cursor.execute(query, params)
+        results = cursor.fetchall()
+        conn.close()
+
+        return jsonify({
+            'logs': results,
+            'count': len(results),
+            'action': action
+        })
+    except Exception as e:
+        conn.close()
+        return jsonify({'error': str(e)}), 500
 
 @app.route('/api/audit/<action>', methods=['GET'])
 @login_required
