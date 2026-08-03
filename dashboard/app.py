@@ -393,6 +393,17 @@ def check_auth():
         mfa_verified = session.get('mfa_verified', False)
         mfa_pending = session.get('mfa_pending', False)
 
+        # ── AUDIT ──
+        from dashboard.auth import log_audit
+        log_audit(
+            username=username,
+            role=role,
+            action='CHECK_AUTH',
+            target=None,
+            details={'mfa_verified': mfa_verified},
+            status='success'
+        )
+
         return jsonify({
             'authenticated': True,
             'username': username,
@@ -407,12 +418,20 @@ def check_auth():
 @app.route('/api/me', methods=['GET'])
 @login_required
 def get_current_user():
-    if not session.get('logged_in'):
-        return jsonify({'error': 'Not authenticated'}), 401
-
     username = session.get('username')
     role = session.get('role')
     permissions = PERMISSIONS.get(role, {})
+
+    # ── AUDIT ──
+    from dashboard.auth import log_audit
+    log_audit(
+        username=username,
+        role=role,
+        action='GET_ME',
+        target=None,
+        details=None,
+        status='success'
+    )
 
     return jsonify({
         'username': username,
@@ -420,6 +439,153 @@ def get_current_user():
         'permissions': permissions
     })
 
+@app.route('/api/stats')
+@login_required
+@mfa_verified_required
+def stats():
+    # ── AUDIT ──
+    from dashboard.auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='VIEW_STATS',
+        target=None,
+        details={'incident_count': len(incident_history)},
+        status='success'
+    )
+
+    feedback_stats = feedback_loop.get_stats()
+    return jsonify({
+        'total_incidents': len(incident_history),
+        'incident_history': incident_history[-50:],
+        'feedback': feedback_stats
+    })
+
+@app.route('/api/pending_approvals', methods=['GET'])
+@login_required
+@mfa_verified_required
+def get_pending_approvals():
+    # ── AUDIT ──
+    from dashboard.auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='VIEW_PENDING_APPROVALS',
+        target=None,
+        details=None,
+        status='success'
+    )
+
+    try:
+        pending = []
+        for inc in incident_history:
+            if (inc.get('action') in ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'] and
+                not inc.get('approved', False) and
+                not inc.get('denied', False) and
+                not inc.get('processed', False)):
+                pending.append({
+                    'id': inc.get('incident_id'),
+                    'action': inc.get('action'),
+                    'target': inc.get('event', {}).get('source_ip', 'Unknown'),
+                    'risk_score': inc.get('correlation_score', 0),
+                    'timestamp': inc.get('timestamp')
+                })
+        return jsonify(pending)
+    except Exception as e:
+        logger.error(f"Error in get_pending_approvals: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': 'Internal server error'}), 500
+
+@app.route('/api/audit', methods=['GET'])
+@login_required
+def get_audit():
+    username = session.get('username')
+    role = session.get('role')
+
+    # ── AUDIT: Only log if not filtering by audit actions ──
+    action_filter = request.args.get('action')
+    if action_filter != 'VIEW_AUDIT':
+        from dashboard.auth import log_audit
+        log_audit(
+            username=username,
+            role=role,
+            action='VIEW_AUDIT',
+            target=None,
+            details={'filters': dict(request.args)},
+            status='success'
+        )
+
+    limit = request.args.get('limit', 100, type=int)
+    offset = request.args.get('offset', 0, type=int)
+
+    if limit > 500:
+        limit = 500
+
+    from dashboard.auth import get_audit_logs
+    logs = get_audit_logs(username, role, limit, offset)
+
+    return jsonify({
+        'logs': logs,
+        'count': len(logs),
+        'limit': limit,
+        'offset': offset,
+        'role': role
+    })
+
+
+@app.route('/api/audit/<action>', methods=['GET'])
+@login_required
+def get_audit_by_action(action):
+    username = session.get('username')
+    role = session.get('role')
+
+    # ── Only log non-audit actions to avoid loops ──
+    if action not in ['VIEW_AUDIT', 'VIEW_AUDIT_FILTERED']:
+        from dashboard.auth import log_audit
+        log_audit(
+            username=username,
+            role=role,
+            action='VIEW_AUDIT_FILTERED',
+            target=None,
+            details={'action_filter': action},
+            status='success'
+        )
+
+    from dashboard.auth import get_db_connection
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Database connection failed'}), 500
+
+    try:
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+
+        query = """
+            SELECT * FROM audit_log
+            WHERE action = %s
+        """
+        params = [action]
+
+        if role == 'super_admin':
+            pass
+        elif role == 'analyst':
+            query += " AND role = 'read_only'"
+        else:
+            query += " AND username = %s"
+            params.append(username)
+
+        query += " ORDER BY created_at DESC LIMIT 100"
+
+        cursor.execute(query, params)
+        results = cursor.fetchall()
+        conn.close()
+
+        return jsonify({
+            'logs': results,
+            'count': len(results),
+            'action': action
+        })
+    except Exception as e:
+        conn.close()
+        return jsonify({'error': str(e)}), 500
 
 # ── Debug Routes ──────────────────────────────────────────────────────────
 
