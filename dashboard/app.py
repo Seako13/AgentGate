@@ -108,8 +108,16 @@ def favicon():
 
 # ── Auth Routes ────────────────────────────────────────────────────────────
 
+# ── Rate limit callback ──
+def rate_limit_callback(limit):
+    """Return JSON when rate limit is exceeded."""
+    return jsonify({
+        'error': 'Too many requests. Please try again later.',
+        'message': 'Rate limit exceeded. Please wait a moment before trying again.'
+    }), 429
+
 @app.route('/api/login', methods=['POST'])
-@limiter.limit("5 per minute")
+@limiter.limit("5 per minute", on_breach=rate_limit_callback)
 def login():
     try:
         data = request.get_json()
@@ -1477,14 +1485,6 @@ def check_dogfood_audit():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-
-@limiter.error_handler
-def rate_limit_exceeded(e):
-    """Return JSON instead of HTML when rate limit is exceeded."""
-    return jsonify({
-        'error': 'Too many requests. Please try again later.',
-        'message': f'Rate limit exceeded: {e.description}'
-    }), 429
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
