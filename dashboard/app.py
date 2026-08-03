@@ -440,215 +440,6 @@ def get_current_user():
     })
 
 
-@app.route('/api/pending_approvals', methods=['GET'])
-@login_required
-@mfa_verified_required
-def get_pending_approvals():
-    # ── AUDIT ──
-    from dashboard.auth import log_audit
-    log_audit(
-        username=session.get('username'),
-        role=session.get('role'),
-        action='VIEW_PENDING_APPROVALS',
-        target=None,
-        details=None,
-        status='success'
-    )
-
-    try:
-        pending = []
-        for inc in incident_history:
-            if (inc.get('action') in ['ISOLATE_OR_HONEYPOT', 'ISOLATE', 'SHUTDOWN', 'HONEYPOT'] and
-                not inc.get('approved', False) and
-                not inc.get('denied', False) and
-                not inc.get('processed', False)):
-                pending.append({
-                    'id': inc.get('incident_id'),
-                    'action': inc.get('action'),
-                    'target': inc.get('event', {}).get('source_ip', 'Unknown'),
-                    'risk_score': inc.get('correlation_score', 0),
-                    'timestamp': inc.get('timestamp')
-                })
-        return jsonify(pending)
-    except Exception as e:
-        logger.error(f"Error in get_pending_approvals: {str(e)}\n{traceback.format_exc()}")
-        return jsonify({'error': 'Internal server error'}), 500
-
-@app.route('/api/audit', methods=['GET'])
-@login_required
-def get_audit():
-    username = session.get('username')
-    role = session.get('role')
-
-    # ── AUDIT: Only log if not filtering by audit actions ──
-    action_filter = request.args.get('action')
-    if action_filter != 'VIEW_AUDIT':
-        from dashboard.auth import log_audit
-        log_audit(
-            username=username,
-            role=role,
-            action='VIEW_AUDIT',
-            target=None,
-            details={'filters': dict(request.args)},
-            status='success'
-        )
-
-    limit = request.args.get('limit', 100, type=int)
-    offset = request.args.get('offset', 0, type=int)
-
-    if limit > 500:
-        limit = 500
-
-    from dashboard.auth import get_audit_logs
-    logs = get_audit_logs(username, role, limit, offset)
-
-    return jsonify({
-        'logs': logs,
-        'count': len(logs),
-        'limit': limit,
-        'offset': offset,
-        'role': role
-    })
-
-
-@app.route('/api/audit/<action>', methods=['GET'])
-@login_required
-def get_audit_by_action(action):
-    username = session.get('username')
-    role = session.get('role')
-
-    # ── Only log non-audit actions to avoid loops ──
-    if action not in ['VIEW_AUDIT', 'VIEW_AUDIT_FILTERED']:
-        from dashboard.auth import log_audit
-        log_audit(
-            username=username,
-            role=role,
-            action='VIEW_AUDIT_FILTERED',
-            target=None,
-            details={'action_filter': action},
-            status='success'
-        )
-
-    from dashboard.auth import get_db_connection
-    conn = get_db_connection()
-    if not conn:
-        return jsonify({'error': 'Database connection failed'}), 500
-
-    try:
-        cursor = conn.cursor(pymysql.cursors.DictCursor)
-
-        query = """
-            SELECT * FROM audit_log
-            WHERE action = %s
-        """
-        params = [action]
-
-        if role == 'super_admin':
-            pass
-        elif role == 'analyst':
-            query += " AND role = 'read_only'"
-        else:
-            query += " AND username = %s"
-            params.append(username)
-
-        query += " ORDER BY created_at DESC LIMIT 100"
-
-        cursor.execute(query, params)
-        results = cursor.fetchall()
-        conn.close()
-
-        return jsonify({
-            'logs': results,
-            'count': len(results),
-            'action': action
-        })
-    except Exception as e:
-        conn.close()
-        return jsonify({'error': str(e)}), 500
-
-# ── Debug Routes ──────────────────────────────────────────────────────────
-
-@app.route('/api/debug_session', methods=['GET'])
-@login_required
-def debug_session():
-    return jsonify({
-        'session': dict(session),
-        'keys': list(session.keys()),
-        'mfa_verified': session.get('mfa_verified', False),
-        'logged_in': session.get('logged_in', False),
-        'session_permanent': session.permanent if hasattr(session, 'permanent') else False
-    })
-
-@app.route('/api/debug', methods=['GET'])
-@api_key_required
-def debug():
-    import pymysql
-    import os
-    result = {
-        'env_vars': {
-            'MYSQL_HOST': os.environ.get('MYSQL_HOST'),
-            'MYSQL_USER': os.environ.get('MYSQL_USER'),
-            'MYSQL_DATABASE': os.environ.get('MYSQL_DATABASE'),
-            'MYSQL_PORT': os.environ.get('MYSQL_PORT'),
-            'MYSQL_CA_CERT': os.environ.get('MYSQL_CA_CERT'),
-        },
-        'file_exists': {},
-        'connection_attempt': {}
-    }
-
-    result['file_exists']['ca.pem'] = os.path.exists('ca.pem')
-    result['file_exists']['cwd'] = os.getcwd()
-    try:
-        result['file_exists']['files'] = os.listdir('.')
-    except:
-        result['file_exists']['files'] = []
-
-    try:
-        conn = pymysql.connect(
-            host=os.environ.get('MYSQL_HOST', ''),
-            user=os.environ.get('MYSQL_USER', ''),
-            password=os.environ.get('MYSQL_PASSWORD', ''),
-            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
-            port=int(os.environ.get('MYSQL_PORT', 23546) or 23546),
-            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
-        )
-        cursor = conn.cursor()
-        cursor.execute("SELECT 1")
-        cursor.fetchone()
-        conn.close()
-        result['connection_attempt']['success'] = True
-    except Exception as e:
-        result['connection_attempt']['success'] = False
-        result['connection_attempt']['error'] = str(e)
-
-    return jsonify(result)
-
-
-@app.route('/api/debug_users', methods=['GET'])
-@api_key_required
-def debug_users():
-    from dashboard.auth import get_db_connection
-    import pymysql
-    try:
-        conn = get_db_connection()
-        if not conn:
-            return jsonify({'error': 'Database connection failed'}), 500
-        cursor = conn.cursor(pymysql.cursors.DictCursor)
-        cursor.execute("""
-            SELECT
-                username,
-                role,
-                totp_enabled,
-                CASE WHEN totp_secret IS NOT NULL AND totp_secret != '' THEN 1 ELSE 0 END as has_secret
-            FROM users
-        """)
-        users = cursor.fetchall()
-        conn.close()
-        return jsonify({'users': users})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-
 # ── User Management Routes ──────────────────────────────────────────────
 
 @app.route('/api/users', methods=['GET'])
@@ -1168,6 +959,17 @@ def approve_action():
 @login_required
 @mfa_verified_required
 def get_pending_approvals():
+    # ── AUDIT ──
+    from dashboard.auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='VIEW_PENDING_APPROVALS',
+        target=None,
+        details=None,
+        status='success'
+    )
+
     try:
         pending = []
         for inc in incident_history:
@@ -1304,6 +1106,89 @@ def get_audit_by_action(action):
         return jsonify({'error': str(e)}), 500
 
 
+# ── Debug Routes ──────────────────────────────────────────────────────────
+
+@app.route('/api/debug_session', methods=['GET'])
+@login_required
+def debug_session():
+    return jsonify({
+        'session': dict(session),
+        'keys': list(session.keys()),
+        'mfa_verified': session.get('mfa_verified', False),
+        'logged_in': session.get('logged_in', False),
+        'session_permanent': session.permanent if hasattr(session, 'permanent') else False
+    })
+
+@app.route('/api/debug', methods=['GET'])
+@api_key_required
+def debug():
+    import pymysql
+    import os
+    result = {
+        'env_vars': {
+            'MYSQL_HOST': os.environ.get('MYSQL_HOST'),
+            'MYSQL_USER': os.environ.get('MYSQL_USER'),
+            'MYSQL_DATABASE': os.environ.get('MYSQL_DATABASE'),
+            'MYSQL_PORT': os.environ.get('MYSQL_PORT'),
+            'MYSQL_CA_CERT': os.environ.get('MYSQL_CA_CERT'),
+        },
+        'file_exists': {},
+        'connection_attempt': {}
+    }
+
+    result['file_exists']['ca.pem'] = os.path.exists('ca.pem')
+    result['file_exists']['cwd'] = os.getcwd()
+    try:
+        result['file_exists']['files'] = os.listdir('.')
+    except:
+        result['file_exists']['files'] = []
+
+    try:
+        conn = pymysql.connect(
+            host=os.environ.get('MYSQL_HOST', ''),
+            user=os.environ.get('MYSQL_USER', ''),
+            password=os.environ.get('MYSQL_PASSWORD', ''),
+            database=os.environ.get('MYSQL_DATABASE', 'defaultdb'),
+            port=int(os.environ.get('MYSQL_PORT', 23546) or 23546),
+            ssl={'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
+        )
+        cursor = conn.cursor()
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
+        conn.close()
+        result['connection_attempt']['success'] = True
+    except Exception as e:
+        result['connection_attempt']['success'] = False
+        result['connection_attempt']['error'] = str(e)
+
+    return jsonify(result)
+
+
+@app.route('/api/debug_users', methods=['GET'])
+@api_key_required
+def debug_users():
+    from dashboard.auth import get_db_connection
+    import pymysql
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'error': 'Database connection failed'}), 500
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        cursor.execute("""
+            SELECT
+                username,
+                role,
+                totp_enabled,
+                CASE WHEN totp_secret IS NOT NULL AND totp_secret != '' THEN 1 ELSE 0 END as has_secret
+            FROM users
+        """)
+        users = cursor.fetchall()
+        conn.close()
+        return jsonify({'users': users})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 # ── TEMPORARY: Database Initialization ──────────────────────────────
 @app.route('/api/init_db', methods=['GET'])
 def init_db():
@@ -1400,21 +1285,16 @@ def migrate_mfa():
 
 @app.route('/api/setup_user_mfa/<username>', methods=['GET'])
 @login_required
+@permission_required('manage_users')
 def setup_user_mfa(username):
     """
     Set up MFA for a user.
-    Users can set up their own MFA, or Super Admin can set up for others.
+    Super Admin only.
     """
-    current_user = session.get('username')
-    current_role = session.get('role')
-    
-    # Check: user is setting up their own MFA OR is Super Admin
-    if current_user != username and current_role != 'super_admin':
-        return jsonify({'error': 'Unauthorized — you can only set up your own MFA'}), 403
-    
     from dashboard.auth import setup_mfa_for_user
     result = setup_mfa_for_user(username)
     return jsonify(result)
+
 
 @app.route('/api/check_tables', methods=['GET'])
 @api_key_required
