@@ -439,27 +439,6 @@ def get_current_user():
         'permissions': permissions
     })
 
-@app.route('/api/stats')
-@login_required
-@mfa_verified_required
-def stats():
-    # ── AUDIT ──
-    from dashboard.auth import log_audit
-    log_audit(
-        username=session.get('username'),
-        role=session.get('role'),
-        action='VIEW_STATS',
-        target=None,
-        details={'incident_count': len(incident_history)},
-        status='success'
-    )
-
-    feedback_stats = feedback_loop.get_stats()
-    return jsonify({
-        'total_incidents': len(incident_history),
-        'incident_history': incident_history[-50:],
-        'feedback': feedback_stats
-    })
 
 @app.route('/api/pending_approvals', methods=['GET'])
 @login_required
@@ -770,6 +749,17 @@ def update_user_role_route(username):
 @login_required
 @mfa_verified_required
 def stats():
+    # ── AUDIT ──
+    from dashboard.auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='VIEW_STATS',
+        target=None,
+        details={'incident_count': len(incident_history)},
+        status='success'
+    )
+
     feedback_stats = feedback_loop.get_stats()
     return jsonify({
         'total_incidents': len(incident_history),
