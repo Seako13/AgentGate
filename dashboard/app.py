@@ -1478,6 +1478,14 @@ def check_dogfood_audit():
         return jsonify({'error': str(e)}), 500
 
 
+@limiter.error_handler
+def rate_limit_exceeded(e):
+    """Return JSON instead of HTML when rate limit is exceeded."""
+    return jsonify({
+        'error': 'Too many requests. Please try again later.',
+        'message': f'Rate limit exceeded: {e.description}'
+    }), 429
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
