@@ -1204,22 +1204,28 @@ def debug_users():
 def delete_user_route(username):
     print(f"[AUDIT] Delete user route called for {username}")
     success, msg = delete_user(username)
-    print(f"[AUDIT] Delete result: success={success}, msg={msg}")
+    print(f"[AUDIT] Delete result: success={success}")
 
-    from dashboard.auth import log_audit
-    log_audit(
-        username=session.get('username'),
-        role=session.get('role'),
-        action='DELETE_USER',
-        target=username,
-        details={'success': success},
-        status='success' if success else 'failed'
-    )
-    print(f"[AUDIT] Delete audit logged for {username}")
+    try:
+        from dashboard.auth import log_audit
+        log_audit(
+            username=session.get('username'),
+            role=session.get('role'),
+            action='DELETE_USER',
+            target=username,
+            details={'success': success},
+            status='success' if success else 'failed'
+        )
+        print(f"[AUDIT] Delete audit logged successfully")
+    except Exception as e:
+        print(f"[AUDIT] Delete audit FAILED: {e}")
+        import traceback
+        traceback.print_exc()
 
     if success:
         return jsonify({'success': True, 'message': msg})
     return jsonify({'error': msg}), 400
+
 
 # ── TEMPORARY: Database Initialization ──────────────────────────────
 @app.route('/api/init_db', methods=['GET'])
