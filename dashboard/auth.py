@@ -441,31 +441,24 @@ def get_mfa_status_for_user(username: str) -> dict:
 
 def log_audit(username, role, action, target=None, details=None, status='success'):
     """
-    Insert-only audit logging using a dedicated database user.
-    This function is called from every route that needs auditing.
+    Insert-only audit logging.
     """
     import pymysql
     import json
     from flask import request
+    from dashboard.auth import DB_CONFIG
+    
+    print(f"[AUDIT] Attempting to log: {action} by {username}")  # ← DEBUG
     
     try:
-        # Use a dedicated DB connection with INSERT-only privileges
-        AUDIT_DB_CONFIG = {
-            'host': os.environ.get('MYSQL_HOST'),
-            'user': os.environ.get('AUDIT_DB_USER', 'agentgate_audit'),
-            'password': os.environ.get('AUDIT_DB_PASSWORD', os.environ.get('MYSQL_PASSWORD')),
-            'database': os.environ.get('MYSQL_DATABASE', 'defaultdb'),
-            'port': int(os.environ.get('MYSQL_PORT', 23546)),
-            'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
-        }
-        
-        # Get IP and User-Agent from request
         ip_address = request.headers.get('X-Forwarded-For', request.remote_addr)
         user_agent = request.headers.get('User-Agent', 'Unknown')
         
-        conn = pymysql.connect(**AUDIT_DB_CONFIG)
+        print(f"[AUDIT] Connecting to DB...")  # ← DEBUG
+        conn = pymysql.connect(**DB_CONFIG)
         cursor = conn.cursor()
         
+        print(f"[AUDIT] Executing INSERT...")  # ← DEBUG
         cursor.execute(
             """
             INSERT INTO audit_log 
@@ -485,11 +478,12 @@ def log_audit(username, role, action, target=None, details=None, status='success
         )
         conn.commit()
         conn.close()
+        print(f"[AUDIT] Successfully logged: {action} by {username}")  # ← DEBUG
         
     except Exception as e:
-        # Fail silently — don't block operations for audit logging
-        print(f"[AUDIT] Failed to log: {e}")
-        print(f"[AUDIT] Action: {action}, User: {username}")
+        print(f"[AUDIT] ERROR: {e}")  # ← DEBUG
+        import traceback
+        traceback.print_exc()
 
 
 def get_audit_logs(username, role, limit=100, offset=0, filters=None):

@@ -1485,7 +1485,24 @@ def check_dogfood_audit():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-
+@app.route('/api/test_audit', methods=['GET'])
+@api_key_required
+def test_audit():
+    """Test if audit logging works."""
+    from dashboard.auth import log_audit
+    
+    try:
+        log_audit(
+            username="test_user",
+            role="test_role",
+            action="TEST_ACTION",
+            target="test_target",
+            details={"test": "data"},
+            status="success"
+        )
+        return jsonify({"status": "success", "message": "Test audit entry created"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 
 if __name__ == '__main__':
