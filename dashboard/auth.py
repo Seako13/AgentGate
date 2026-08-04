@@ -573,6 +573,10 @@ def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'p
     """
     Record a failed login attempt and return lockout status.
     Returns: (is_locked, lockout_minutes, remaining_attempts)
+    
+    Lockout triggers on:
+    1. 3+ attempts in 5 minutes (fast trigger)
+    2. 5+ attempts in 1 hour (slow brute-force protection)
     """
     conn = get_db_connection()
     if not conn:
@@ -581,7 +585,7 @@ def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'p
     try:
         cursor = conn.cursor()
         
-        # Insert the failed attempt
+        # ── INSERT the failed attempt ──
         cursor.execute(
             """
             INSERT INTO login_attempts 
@@ -592,7 +596,8 @@ def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'p
         )
         conn.commit()
         
-        # Count failed attempts in the last 5 minutes
+        # ── CHECK lockout duration ──
+        # Count attempts in the last 5 minutes (fast trigger)
         cursor.execute(
             """
             SELECT COUNT(*) FROM login_attempts 
@@ -603,9 +608,22 @@ def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'p
             """,
             (username, ip_address)
         )
-        count = cursor.fetchone()[0]
+        fast_count = cursor.fetchone()[0]
         
-        # Check if already locked out
+        # Count attempts in the last 1 hour (slow trigger)
+        cursor.execute(
+            """
+            SELECT COUNT(*) FROM login_attempts 
+            WHERE username = %s 
+            AND ip_address = %s 
+            AND success = 0 
+            AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)
+            """,
+            (username, ip_address)
+        )
+        slow_count = cursor.fetchone()[0]
+        
+        # ── Check if already locked out ──
         cursor.execute(
             """
             SELECT locked_until FROM lockouts 
@@ -620,13 +638,14 @@ def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'p
         existing_lockout = cursor.fetchone()
         
         if existing_lockout:
-            # Already locked out
             conn.close()
-            return True, 0, count
+            return True, 0, fast_count
         
-        # Determine if we need to lock out
-        if count >= 3:
-            # Get the attempt count for this specific username/IP
+        # ── DETERMINE if we need to lock out ──
+        # Fast trigger: 3+ attempts in 5 minutes
+        # Slow trigger: 5+ attempts in 1 hour
+        if fast_count >= 3 or slow_count >= 5:
+            # Get total attempts for tier calculation
             cursor.execute(
                 """
                 SELECT COUNT(*) FROM login_attempts 
@@ -639,8 +658,6 @@ def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'p
             )
             total_attempts = cursor.fetchone()[0]
             
-            # Calculate lockout duration
-            # Use the total attempts to determine the tier
             tier = min(total_attempts, 10)
             duration = get_lockout_duration(tier)
             
@@ -654,16 +671,15 @@ def record_failed_attempt(username: str, ip_address: str, attempt_type: str = 'p
             )
             conn.commit()
             conn.close()
-            return True, duration, count
+            return True, duration, fast_count
         
         conn.close()
-        return False, 0, count
+        return False, 0, fast_count
         
     except Exception as e:
         conn.close()
         print(f"[LOCKOUT] Error recording failed attempt: {e}")
         return False, 0, 0
-
 
 def check_lockout_status(username: str, ip_address: str) -> dict:
     """
