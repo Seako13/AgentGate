@@ -1209,6 +1209,93 @@ def setup_user_mfa(username):
     result = setup_mfa_for_user(username)
     return jsonify(result)
 
+# ── LEA REPORT ROUTES ────────────────────────────────────────────────────
+
+@app.route('/api/lea/report', methods=['POST'])
+@login_required
+@permission_required('view_audit_log')
+def generate_lea_report():
+    """
+    Generate a tamper-evident LEA report.
+    Super Admin must approve, LEA can request.
+    """
+    data = request.get_json()
+    case_id = data.get('case_id')
+    incident_ids = data.get('incident_ids', [])
+    
+    if not case_id or not incident_ids:
+        return jsonify({'error': 'case_id and incident_ids required'}), 400
+    
+    username = session.get('username')
+    role = session.get('role')
+    
+    # ── Only Super Admin can approve ──
+    if role != 'super_admin':
+        return jsonify({'error': 'Only Super Admin can generate LEA reports'}), 403
+    
+    try:
+        # Fetch incidents
+        incidents = []
+        for inc in incident_history:
+            if inc.get('incident_id') in incident_ids:
+                incidents.append(inc)
+        
+        # Generate report
+        import hashlib
+        import json
+        from datetime import datetime
+        
+        report_data = {
+            'case_id': case_id,
+            'generated_at': datetime.now().isoformat(),
+            'generated_by': username,
+            'incidents': incidents,
+            'incident_count': len(incidents)
+        }
+        
+        # Generate SHA-256 hash for tamper evidence
+        report_json = json.dumps(report_data, sort_keys=True, default=str)
+        report_hash = hashlib.sha256(report_json.encode()).hexdigest()
+        report_data['report_hash'] = report_hash
+        
+        # ── AUDIT: Report generation ──
+        from dashboard.auth import log_audit
+        log_audit(
+            username=username,
+            role=role,
+            action='LEA_REPORT_GENERATED',
+            target=case_id,
+            details={'incident_count': len(incidents), 'report_hash': report_hash[:8]},
+            status='success'
+        )
+        
+        return jsonify({
+            'success': True,
+            'report': report_data,
+            'report_hash': report_hash,
+            'message': 'Report generated successfully'
+        })
+        
+    except Exception as e:
+        logger.error(f"Error generating LEA report: {str(e)}\n{traceback.format_exc()}")
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/lea/reports', methods=['GET'])
+@login_required
+@permission_required('view_audit_log')
+def list_lea_reports():
+    """List all generated LEA reports (Super Admin only)."""
+    if session.get('role') != 'super_admin':
+        return jsonify({'error': 'Unauthorized'}), 403
+    
+    # In production, store reports in a database table
+    # For now, return a placeholder
+    return jsonify({
+        'reports': [],
+        'message': 'Report storage not yet implemented. Check audit_log for LEA_REPORT_GENERATED entries.'
+    })
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
