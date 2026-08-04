@@ -1197,6 +1197,30 @@ def debug_users():
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/api/users/<username>', methods=['DELETE'])
+@login_required
+@mfa_verified_required
+@permission_required('manage_users')
+def delete_user_route(username):
+    print(f"[AUDIT] Delete user route called for {username}")
+    success, msg = delete_user(username)
+    print(f"[AUDIT] Delete result: success={success}, msg={msg}")
+
+    from dashboard.auth import log_audit
+    log_audit(
+        username=session.get('username'),
+        role=session.get('role'),
+        action='DELETE_USER',
+        target=username,
+        details={'success': success},
+        status='success' if success else 'failed'
+    )
+    print(f"[AUDIT] Delete audit logged for {username}")
+
+    if success:
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'error': msg}), 400
+
 # ── TEMPORARY: Database Initialization ──────────────────────────────
 @app.route('/api/init_db', methods=['GET'])
 def init_db():
@@ -1484,6 +1508,8 @@ def check_dogfood_audit():
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
 
 
 if __name__ == '__main__':
