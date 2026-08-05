@@ -354,7 +354,10 @@ from dashboard.mfa import (
 )
 
 def setup_mfa_for_user(username: str) -> dict:
-    """Set up MFA for a user."""
+    """
+    Set up MFA for a user.
+    Requires: Super Admin privileges (checked in route)
+    """
     conn = get_db_connection()
     if not conn:
         return {'error': 'Database connection failed'}
@@ -381,6 +384,18 @@ def setup_mfa_for_user(username: str) -> dict:
         
         qr_code = generate_qr_code(secret, username)
         
+        # ── AUDIT: Log the MFA reset ──
+        from dashboard.auth import log_audit  # Import here to avoid circular import
+        from flask import session
+        log_audit(
+            username=session.get('username', 'system'),
+            role=session.get('role', 'system'),
+            action='MFA_RESET_BY_ADMIN',
+            target=username,
+            details={'action': 'MFA reset performed'},
+            status='success'
+        )
+        
         return {
             'secret': secret,
             'qr_code': qr_code,
@@ -390,7 +405,6 @@ def setup_mfa_for_user(username: str) -> dict:
     except Exception as e:
         conn.close()
         return {'error': str(e)}
-
 def verify_mfa_for_user(username: str, code: str) -> bool:
     """Verify a TOTP code for a user."""
     user = get_user_by_username(username)
