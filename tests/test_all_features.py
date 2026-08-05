@@ -1,16 +1,27 @@
 """
-AgentGate — Complete Feature Test Suite
+AgentGate — Complete Feature Test Suite (Authenticated)
 Runs all test scenarios and prints summary results
 """
 
 import requests
 import time
 import json
-import sys
 
-URL = "https://agentgate-ma1m.onrender.com/api/process_log"
+BASE_URL = "https://agentgate-ma1m.onrender.com"
+TEST_USER = "admin"
+TEST_PASSWORD = "Admin123!@#"
 
-def run_test(name, logs, expected):
+# ── Login ──
+def login():
+    response = requests.post(
+        f"{BASE_URL}/api/login",
+        json={"username": TEST_USER, "password": TEST_PASSWORD}
+    )
+    if response.status_code == 200 and response.json().get('success'):
+        return response.cookies
+    return None
+
+def run_test(name, logs, expected, cookies):
     print(f"\n{'='*60}")
     print(f"🧪 {name}")
     print(f"Expected: {expected}")
@@ -19,7 +30,11 @@ def run_test(name, logs, expected):
     results = []
     for log in logs:
         try:
-            response = requests.post(URL, json={"log_line": log})
+            response = requests.post(
+                f"{BASE_URL}/api/process_log",
+                json={"log_line": log},
+                cookies=cookies
+            )
             data = response.json()
             results.append(data)
             time.sleep(0.3)
@@ -43,26 +58,30 @@ def run_test(name, logs, expected):
         print(f"❌ Error: {results[-1].get('error')}")
     return results
 
-def run_quick_scan(logs, description):
-    """Quick scan for testing specific scenarios."""
-    print(f"\n=== {description} ===")
-    for log in logs:
-        try:
-            response = requests.post(URL, json={"log_line": log})
-            data = response.json()
-            print(f"IP: {data.get('event', {}).get('source_ip', 'N/A')} | Risk: {data.get('correlation_score', 'N/A')} | Band: {data.get('band', 'N/A')} | Action: {data.get('action', 'N/A')}")
-            time.sleep(0.3)
-        except Exception as e:
-            print(f"❌ Error: {e}")
+# ── Main ──
+print("="*60)
+print("🔐 Logging in to AgentGate...")
+print("="*60)
 
-# ── Test 1: Single Login (10.10.10.99) ──────────────────────────────────
+cookies = login()
+if not cookies:
+    print("❌ Login failed! Check credentials.")
+    exit(1)
+print("✅ Login successful!")
+
+print("\n" + "="*60)
+print("🧪 Running All Feature Tests...")
+print("="*60)
+
+# ── Test 1: Single Login ──
 run_test(
     "Single Failed Login",
     ["Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.99 port 22 ssh2"],
-    "Risk 5, Band INFORMATIONAL, LOG_ONLY"
+    "Risk 5, Band INFORMATIONAL, LOG_ONLY",
+    cookies
 )
 
-# ── Test 2: Watch Band (10.10.10.100) ────────────────────────────────────
+# ── Test 2: Watch Band ──
 run_test(
     "Watch Band (5 logins)",
     [
@@ -72,10 +91,11 @@ run_test(
         "Jun 15 14:32:16 server sshd[1234]: Failed password for ubuntu from 10.10.10.100 port 22 ssh2",
         "Jun 15 14:32:21 server sshd[1234]: Failed password for root from 10.10.10.100 port 22 ssh2",
     ],
-    "Risk 25, Band WATCH, ALERT_ONLY"
+    "Risk 25, Band WATCH, ALERT_ONLY",
+    cookies
 )
 
-# ── Test 3: Brute Force (10.10.10.101) ──────────────────────────────────
+# ── Test 3: Brute Force ──
 run_test(
     "SSH Brute Force (10 logins)",
     [
@@ -90,35 +110,35 @@ run_test(
         "Jun 15 14:32:41 server sshd[1234]: Failed password for root from 10.10.10.101 port 22 ssh2",
         "Jun 15 14:32:46 server sshd[1234]: Failed password for deploy from 10.10.10.101 port 22 ssh2",
     ],
-    "Risk 40+, Band CONTAIN, BLOCK_OR_REVOKE"
+    "Risk 40+, Band CONTAIN, BLOCK_OR_REVOKE",
+    cookies
 )
 
-# ── Test 4: Coordinated Attack (10.10.10.200) ────────────────────────────
+# ── Test 4: Coordinated Attack ──
 run_test(
     "Coordinated Attack (SSH + Port Scan + SQLi)",
     [
-        # SSH Brute Force from 10.10.10.200
         "Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
         "Jun 15 14:32:06 server sshd[1234]: Failed password for admin from 10.10.10.200 port 22 ssh2",
         "Jun 15 14:32:11 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
-        # Port Scan from same IP — includes nmap for parser detection
         "10.10.10.200 - - [15/Jun/2026:14:32:16 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
         "10.10.10.200 - - [15/Jun/2026:14:32:21 +0000] \"GET /wp-admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
         "10.10.10.200 - - [15/Jun/2026:14:32:26 +0000] \"GET /config HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
-        # SQL Injection from same IP
         "10.10.10.200 - - [15/Jun/2026:14:32:31 +0000] \"GET /login.php?user=admin' OR '1'='1 HTTP/1.1\" 200 4321 \"-\" \"Mozilla/5.0\"",
     ],
-    "Risk 100+, Band CRITICAL, HONEYPOT"
+    "Risk 100+, Band CRITICAL, HONEYPOT",
+    cookies
 )
 
-# ── Test 5: Known Malicious (185.130.5.253) ──────────────────────────────
+# ── Test 5: Known Malicious ──
 run_test(
     "Known Malicious IP",
     ["Jun 15 14:32:01 server sshd[1234]: Failed password for root from 185.130.5.253 port 22 ssh2"],
-    "Known Malicious flag, Band CONTAIN (floor 50)"
+    "Known Malicious flag, Band CONTAIN (floor 50)",
+    cookies
 )
 
-# ── Test 6: Multiple IPs (No Correlation) ───────────────────────────────
+# ── Test 6: Multiple IPs ──
 run_test(
     "Multiple IPs (No Correlation)",
     [
@@ -126,10 +146,11 @@ run_test(
         "10.10.10.60 - - [15/Jun/2026:14:32:06 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
         "10.10.10.70 - - [15/Jun/2026:14:32:11 +0000] \"GET /login.php?user=admin' OR '1'='1 HTTP/1.1\" 200 4321 \"-\" \"Mozilla/5.0\"",
     ],
-    "Individual scores, no correlation"
+    "Individual scores, no correlation",
+    cookies
 )
 
-# ── Test 7: Critical Band (10.10.10.250) ─────────────────────────────────
+# ── Test 7: Critical Band ──
 run_test(
     "Critical Band (15 logins)",
     [
@@ -149,12 +170,13 @@ run_test(
         "Jun 15 14:33:06 server sshd[1234]: Failed password for ubuntu from 10.10.10.250 port 22 ssh2",
         "Jun 15 14:33:11 server sshd[1234]: Failed password for root from 10.10.10.250 port 22 ssh2",
     ],
-    "Risk 80+, Band CRITICAL, ISOLATE_OR_HONEYPOT"
+    "Risk 80+, Band CRITICAL, ISOLATE_OR_HONEYPOT",
+    cookies
 )
 
 print("\n" + "="*60)
 print("✅ All tests completed! Check your dashboard at:")
-print("   https://agentgate-ma1m.onrender.com/pages/dashboard.html")
+print(f"   {BASE_URL}/pages/dashboard.html")
 print("")
 print("📊 Summary of IPs used:")
 print("   - 10.10.10.99   → Single login (Informational)")
