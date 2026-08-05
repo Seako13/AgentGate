@@ -1031,44 +1031,6 @@ def deny_action(approval_id):
         logger.error(f"Error in deny_action: {str(e)}\n{traceback.format_exc()}")
         return jsonify({'error': 'Internal server error'}), 500
 
-
-@app.route('/api/setup_user_mfa/<username>', methods=['GET'])
-@login_required
-@permission_required('manage_users')
-def setup_user_mfa(username):
-    """
-    Set up MFA for a user.
-    Super Admin only.
-    Prevents resetting another Super Admin's MFA.
-    """
-    current_user = session.get('username')
-    current_role = session.get('role')
-    
-    # ── Prevent Super Admin from resetting other Super Admins ──
-    target_user = get_user_by_username(username)
-    if not target_user:
-        return jsonify({'error': 'User not found'}), 404
-    
-    if target_user.get('role') == 'super_admin' and current_user != username:
-        # Log the attempt
-        from dashboard.auth import log_audit
-        log_audit(
-            username=current_user,
-            role=current_role,
-            action='MFA_RESET_ATTEMPT_BLOCKED',
-            target=username,
-            details={'reason': 'Cannot reset another Super Admin\'s MFA'},
-            status='failed'
-        )
-        return jsonify({
-            'error': 'Cannot reset MFA for another Super Admin. Use break-glass procedure.'
-        }), 403
-    
-    from dashboard.auth import setup_mfa_for_user
-    result = setup_mfa_for_user(username)
-    return jsonify(result)
-
-
 @app.route('/api/break-glass', methods=['POST'])
 def break_glass():
     """
@@ -1297,7 +1259,31 @@ def setup_user_mfa(username):
     """
     Set up MFA for a user.
     Super Admin only.
+    Prevents resetting another Super Admin's MFA.
     """
+    current_user = session.get('username')
+    current_role = session.get('role')
+    
+    # ── Prevent Super Admin from resetting other Super Admins ──
+    target_user = get_user_by_username(username)
+    if not target_user:
+        return jsonify({'error': 'User not found'}), 404
+    
+    if target_user.get('role') == 'super_admin' and current_user != username:
+        # Log the attempt
+        from dashboard.auth import log_audit
+        log_audit(
+            username=current_user,
+            role=current_role,
+            action='MFA_RESET_ATTEMPT_BLOCKED',
+            target=username,
+            details={'reason': 'Cannot reset another Super Admin\'s MFA'},
+            status='failed'
+        )
+        return jsonify({
+            'error': 'Cannot reset MFA for another Super Admin. Use break-glass procedure.'
+        }), 403
+    
     from dashboard.auth import setup_mfa_for_user
     result = setup_mfa_for_user(username)
     return jsonify(result)
