@@ -3,6 +3,10 @@
 -- ============================================
 
 -- ── USERS ──
+
+USE defaultdb;
+
+
 CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(50) UNIQUE NOT NULL,
@@ -92,3 +96,44 @@ CREATE TABLE IF NOT EXISTS lea_reports (
     INDEX idx_requested_by (requested_by),
     INDEX idx_approved_by (approved_by)
 );
+
+USE defaultdb;
+
+-- 1. Check if audit_log exists
+SHOW TABLES LIKE 'audit_log';
+
+-- 2. Check if agentgate_audit user exists
+SELECT User FROM mysql.user WHERE User = 'agentgate_audit';
+
+-- 3. Create the audit user (if it doesn't exist)
+CREATE USER IF NOT EXISTS 'agentgate_audit'@'%' IDENTIFIED BY 'AuditDB_P@ssw0rd!2026';
+
+-- 4. Grant INSERT permission on audit_log
+GRANT INSERT ON defaultdb.audit_log TO 'agentgate_audit'@'%';
+
+-- 5. Verify grants
+SHOW GRANTS FOR 'agentgate_audit'@'%';
+
+-- 6. Test: Insert a test entry
+INSERT INTO audit_log (username, role, action, ip_address) 
+VALUES ('test', 'test', 'TEST', '127.0.0.1');
+
+-- 7. Verify it worked
+SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 5;
+
+USE defaultdb;
+SELECT * FROM audit_log WHERE action = 'DELETE_USER' ORDER BY created_at DESC;
+
+USE defaultdb;
+SELECT username, totp_secret, totp_enabled FROM users WHERE username = 'admin';
+
+SELECT * FROM audit_log WHERE action = 'DELETE_USER' ORDER BY created_at DESC;
+SHOW TABLES LIKE 'audit_log';
+DESCRIBE audit_log;
+-- Check grants for agentgate_audit
+SHOW GRANTS FOR 'agentgate_audit'@'%';
+
+-- If missing, grant INSERT permission
+GRANT INSERT ON defaultdb.audit_log TO 'agentgate_audit'@'%';
+FLUSH PRIVILEGES;
+SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 5;
