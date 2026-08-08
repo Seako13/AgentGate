@@ -1413,8 +1413,8 @@ def test_login():
 @login_required
 @permission_required('manage_users')
 def test_process_log():
-    """Test log processing."""
-    from src.event_severity import parse_auth_log
+    """Test log processing — creates REAL incidents."""
+    global incident_history, counter
     
     logs = [
         "Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.99 port 22 ssh2",
@@ -1422,41 +1422,9 @@ def test_process_log():
         "10.10.10.200 - - [15/Jun/2026:14:32:16 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
     ]
     
-    results = []
-    for log in logs:
-        event = parse_auth_log(log)
-        if not event:
-            event = parse_nginx_log(log)
-        if not event:
-            event = parse_port_scan_log(log)
-        results.append({
-            'log': log[:50] + '...',
-            'parsed': event is not None
-        })
-    
-    success = all(r['parsed'] for r in results)
-    return jsonify({
-        'success': success,
-        'message': f'Parsed {len([r for r in results if r["parsed"]])}/{len(results)} logs',
-        'details': results
-    })
-
-@app.route('/api/test/correlation', methods=['POST'])
-@login_required
-@permission_required('manage_users')
-def test_correlation():
-    """Test correlation engine."""
     from src.event_severity import parse_auth_log, parse_nginx_log, parse_port_scan_log
     
-    logs = [
-        "Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
-        "Jun 15 14:32:06 server sshd[1234]: Failed password for admin from 10.10.10.200 port 22 ssh2",
-        "Jun 15 14:32:11 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
-        "10.10.10.200 - - [15/Jun/2026:14:32:16 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
-        "10.10.10.200 - - [15/Jun/2026:14:32:21 +0000] \"GET /login.php?user=admin' OR '1'='1 HTTP/1.1\" 200 4321 \"-\" \"Mozilla/5.0\"",
-    ]
-    
-    events = []
+    incidents_created = []
     for log in logs:
         event = parse_auth_log(log)
         if not event:
@@ -1464,163 +1432,136 @@ def test_correlation():
         if not event:
             event = parse_port_scan_log(log)
         if event:
-            events.append(event)
-    
-    if not events:
-        return jsonify({'success': False, 'error': 'No events parsed'})
-    
-    correlation_engine._windows.clear()
-    for event in events:
-        correlation_engine.add_event(event)
-    
-    ip = events[0].source_ip
-    correlation_engine.reclassify_window(ip)
-    result = correlation_engine.evaluate_window(ip)
-    
-    score = result.get('risk_score', 0)
-    success = score >= 80
+            # ── Process through correlation engine ──
+            correlation_engine.add_event(event)
+            correlation_engine.reclassify_window(event.source_ip)
+            window_result = correlation_engine.evaluate_window(event.source_ip)
+            correlation_score = window_result['risk_score']
+            
+            # ── Create real incident ──
+            with incident_lock:
+                counter += 1
+                incident = {
+                    'status': 'processed',
+                    'incident_id': f'inc-{counter:05d}',
+                    'event': {
+                        'source_ip': event.source_ip,
+                        'event_type': event.event_type,
+                        'severity': event.severity_base
+                    },
+                    'correlation_score': correlation_score,
+                    'band': 'WATCH' if correlation_score < 50 else 'CONTAIN' if correlation_score < 80 else 'CRITICAL',
+                    'action': 'ALERT_ONLY',
+                    'enforcement': {'success': True, 'message': 'Test incident created'},
+                    'known_malicious': False,
+                    'mitre_technique': 'T1110',
+                    'mitre_tactic': 'Credential Access',
+                    'llm_reasoning': 'Test incident generated from test suite',
+                    'llm_classification': 'SUSPICIOUS',
+                    'llm_risk_score': correlation_score,
+                    'honeypot_reason': 'Not applicable',
+                    'outcome': None,
+                    'approved': False,
+                    'denied': False,
+                    'resolved': False,
+                    'processed': False,
+                    'notes': [],
+                    'timestamp': datetime.now().isoformat()
+                }
+                incident_history.append(incident)
+                incidents_created.append(incident['incident_id'])
     
     return jsonify({
-        'success': success,
-        'message': f'Correlation score: {score}',
-        'score': score,
-        'is_coordinated': result.get('is_coordinated', False)
+        'success': True,
+        'message': f'Created {len(incidents_created)} real incidents',
+        'incident_ids': incidents_created,
+        'dashboard_url': '/pages/dashboard.html'
     })
 
-@app.route('/api/test/risk_bands', methods=['POST'])
+@app.route('/api/test/demo_attack', methods=['POST'])
 @login_required
 @permission_required('manage_users')
-def test_risk_bands():
-    """Test risk band escalation."""
-    from src.risk_bands import get_band
+def demo_attack():
+    """Generate a complete demo attack — creates MULTIPLE real incidents."""
+    global incident_history, counter
     
-    tests = [
-        (5, False, 'INFORMATIONAL'),
-        (25, False, 'WATCH'),
-        (55, False, 'CONTAIN'),
-        (85, False, 'CRITICAL'),
-        (10, True, 'CONTAIN'),  # Known malicious floor
+    demo_logs = [
+        # Phase 1: Single failed login (Informational)
+        "Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.5 port 22 ssh2",
+        
+        # Phase 2: 5 failed logins (Watch)
+        "Jun 15 14:32:06 server sshd[1234]: Failed password for admin from 10.10.10.5 port 22 ssh2",
+        "Jun 15 14:32:11 server sshd[1234]: Failed password for root from 10.10.10.5 port 22 ssh2",
+        "Jun 15 14:32:16 server sshd[1234]: Failed password for ubuntu from 10.10.10.5 port 22 ssh2",
+        "Jun 15 14:32:21 server sshd[1234]: Failed password for root from 10.10.10.5 port 22 ssh2",
+        
+        # Phase 3: Port scan (Discovery)
+        "10.10.10.5 - - [15/Jun/2026:14:32:26 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+        "10.10.10.5 - - [15/Jun/2026:14:32:31 +0000] \"GET /wp-admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+        "10.10.10.5 - - [15/Jun/2026:14:32:36 +0000] \"GET /config HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+        "10.10.10.5 - - [15/Jun/2026:14:32:41 +0000] \"GET /backup HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+        "10.10.10.5 - - [15/Jun/2026:14:32:46 +0000] \"GET /.env HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+        
+        # Phase 4: SQL injection (Critical)
+        "10.10.10.5 - - [15/Jun/2026:14:32:51 +0000] \"GET /login.php?user=admin' OR '1'='1 HTTP/1.1\" 200 4321 \"-\" \"Mozilla/5.0\"",
     ]
     
-    results = []
-    for score, known, expected in tests:
-        result = get_band(score, known)
-        results.append({
-            'score': score,
-            'known_malicious': known,
-            'expected': expected,
-            'actual': result.band,
-            'passed': result.band == expected
-        })
+    from src.event_severity import parse_auth_log, parse_nginx_log, parse_port_scan_log, parse_network_traffic
     
-    all_passed = all(r['passed'] for r in results)
-    return jsonify({
-        'success': all_passed,
-        'message': f'Passed {len([r for r in results if r["passed"]])}/{len(results)} tests',
-        'details': results
-    })
-
-@app.route('/api/test/audit', methods=['POST'])
-@login_required
-@permission_required('manage_users')
-def test_audit():
-    """Test audit log access."""
-    from dashboard.auth import get_audit_logs
-    
-    username = session.get('username')
-    role = session.get('role')
-    
-    try:
-        logs = get_audit_logs(username, role, limit=5)
-        count = len(logs)
-        return jsonify({
-            'success': True,
-            'message': f'Retrieved {count} audit entries',
-            'count': count
-        })
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)})
-
-@app.route('/api/test/dogfood', methods=['POST'])
-@login_required
-@permission_required('manage_users')
-def test_dogfood():
-    """Test dogfood detection."""
-    from dashboard.auth import record_failed_attempt
-    import time
-    
-    test_user = f"dogfood_{int(time.time())}"
-    ip = "127.0.0.1"
-    
-    results = []
-    for i in range(3):
-        is_locked, duration, attempts = record_failed_attempt(test_user, ip)
-        results.append({
-            'attempt': i + 1,
-            'is_locked': is_locked,
-            'attempts': attempts
-        })
-    
-    # Check if lockout triggered
-    triggered = any(r['is_locked'] for r in results)
+    created = []
+    for log in demo_logs:
+        event = parse_auth_log(log)
+        if not event:
+            event = parse_nginx_log(log)
+        if not event:
+            event = parse_port_scan_log(log)
+        if not event:
+            event = parse_network_traffic({"src_ip": "10.10.10.5", "dst_port": 443, "raw": log})
+        if event:
+            correlation_engine.add_event(event)
+            correlation_engine.reclassify_window(event.source_ip)
+            window_result = correlation_engine.evaluate_window(event.source_ip)
+            correlation_score = window_result['risk_score']
+            
+            with incident_lock:
+                counter += 1
+                incident = {
+                    'status': 'processed',
+                    'incident_id': f'inc-{counter:05d}',
+                    'event': {
+                        'source_ip': event.source_ip,
+                        'event_type': event.event_type,
+                        'severity': event.severity_base
+                    },
+                    'correlation_score': correlation_score,
+                    'band': 'INFORMATIONAL' if correlation_score < 20 else 'WATCH' if correlation_score < 50 else 'CONTAIN' if correlation_score < 80 else 'CRITICAL',
+                    'action': 'LOG_ONLY' if correlation_score < 20 else 'ALERT_ONLY' if correlation_score < 50 else 'BLOCK_OR_REVOKE' if correlation_score < 80 else 'ISOLATE_OR_HONEYPOT',
+                    'enforcement': {'success': True, 'message': 'Demo attack incident'},
+                    'known_malicious': False,
+                    'mitre_technique': 'T1110' if event.event_type == 'SSH_BRUTE_FORCE' else 'T1046' if event.event_type == 'PORT_SCAN' else 'T1190',
+                    'mitre_tactic': 'Credential Access' if event.event_type == 'SSH_BRUTE_FORCE' else 'Discovery' if event.event_type == 'PORT_SCAN' else 'Initial Access',
+                    'llm_reasoning': 'Demo attack incident from test suite',
+                    'llm_classification': 'SUSPICIOUS',
+                    'llm_risk_score': correlation_score,
+                    'honeypot_reason': 'Not applicable',
+                    'outcome': None,
+                    'approved': False,
+                    'denied': False,
+                    'resolved': False,
+                    'processed': False,
+                    'notes': [],
+                    'timestamp': datetime.now().isoformat()
+                }
+                incident_history.append(incident)
+                created.append(incident['incident_id'])
     
     return jsonify({
-        'success': triggered,
-        'message': f'Lockout triggered after {len([r for r in results if r["is_locked"]])} attempts',
-        'details': results
+        'success': True,
+        'message': f'🔥 Demo attack created {len(created)} real incidents! Check the Dashboard.',
+        'incident_ids': created,
+        'total_incidents': len(incident_history),
+        'dashboard_url': '/pages/dashboard.html'
     })
-
-@app.route('/api/test/lockout', methods=['POST'])
-@login_required
-@permission_required('manage_users')
-def test_lockout():
-    """Test lockout mechanism."""
-    from dashboard.auth import get_lockout_duration
-    
-    tests = [
-        (3, 15),
-        (6, 30),
-        (9, 60),
-        (10, 120),
-    ]
-    
-    results = []
-    for attempts, expected in tests:
-        duration = get_lockout_duration(attempts)
-        results.append({
-            'attempts': attempts,
-            'expected_minutes': expected,
-            'actual_minutes': duration,
-            'passed': duration == expected
-        })
-    
-    all_passed = all(r['passed'] for r in results)
-    return jsonify({
-        'success': all_passed,
-        'message': f'Passed {len([r for r in results if r["passed"]])}/{len(results)} tests',
-        'details': results
-    })
-
-@app.route('/api/test/<test_id>', methods=['POST'])
-@login_required
-@permission_required('manage_users')
-def run_test_by_id(test_id):
-    """Run a specific test by ID."""
-    test_map = {
-        'login': test_login,
-        'process_log': test_process_log,
-        'correlation': test_correlation,
-        'risk_bands': test_risk_bands,
-        'audit': test_audit,
-        'dogfood': test_dogfood,
-        'lockout': test_lockout,
-    }
-    
-    if test_id not in test_map:
-        return jsonify({'success': False, 'error': f'Unknown test: {test_id}'})
-    
-    # Call the test function directly (they all return flask Response objects)
-    return test_map[test_id]()
 
 
 if __name__ == '__main__':

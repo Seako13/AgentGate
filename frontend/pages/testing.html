@@ -95,6 +95,7 @@
             gap: 12px;
             margin-bottom: 20px;
             flex-wrap: wrap;
+            align-items: center;
         }
         .batch-actions button {
             padding: 10px 24px;
@@ -104,6 +105,15 @@
             font-size: 13px;
             cursor: pointer;
             transition: all 0.3s;
+        }
+        .btn-demo {
+            background: linear-gradient(135deg, #ff4444, #cc0000);
+            color: #fff;
+            box-shadow: 0 0 30px rgba(255, 68, 68, 0.2);
+        }
+        .btn-demo:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 50px rgba(255, 68, 68, 0.4);
         }
         .btn-run-all {
             background: linear-gradient(135deg, #00d4ff, #0099cc);
@@ -212,6 +222,7 @@
         </div>
 
         <div class="batch-actions">
+            <button class="btn-demo" onclick="generateDemoAttack()">🔥 Generate Demo Attack</button>
             <button class="btn-run-all" onclick="runAllTests()">▶️ Run All Tests</button>
             <button class="btn-clear-logs" onclick="clearLogs()">🗑️ Clear Logs</button>
         </div>
@@ -248,7 +259,7 @@
             { label: 'Settings', url: '/pages/settings.html', permission: 'change_settings' },
             { label: 'Users', url: '/pages/users.html', permission: 'manage_users' },
             { label: 'Testing', url: '/pages/testing.html', permission: 'manage_users' }
-];
+        ];
 
         function buildNavbar(permissions) {
             const navLinks = document.getElementById('navLinks');

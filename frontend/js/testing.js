@@ -103,6 +103,36 @@ async function runAllTests() {
     appendLog('✅ All tests complete!', 'success');
 }
 
+// ── Demo Attack ──
+async function generateDemoAttack() {
+    const output = document.getElementById('testOutput');
+    output.style.display = 'block';
+    appendLog('🔥 Generating demo attack...', 'info');
+    
+    try {
+        const response = await fetch('/api/test/demo_attack', {
+            method: 'POST',
+            credentials: 'include'
+        });
+        const data = await response.json();
+        
+        if (data.success) {
+            appendLog(`✅ Created ${data.incident_ids.length} real incidents!`, 'success');
+            appendLog(`📊 Total incidents now: ${data.total_incidents}`, 'info');
+            appendLog(`📋 Check the Dashboard: ${data.dashboard_url}`, 'info');
+            
+            // Open dashboard in new tab
+            if (confirm(`${data.message}\n\nOpen Dashboard?`)) {
+                window.open('/pages/dashboard.html', '_blank');
+            }
+        } else {
+            appendLog(`❌ Demo failed: ${data.error}`, 'error');
+        }
+    } catch (error) {
+        appendLog(`❌ Error: ${error.message}`, 'error');
+    }
+}
+
 function appendLog(message, type = 'info') {
     const output = document.getElementById('testOutput');
     if (!output) return;
