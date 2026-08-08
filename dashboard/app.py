@@ -1376,6 +1376,253 @@ def list_lea_reports():
     })
 
 
+# ── TEST ROUTES ────────────────────────────────────────────────────────────
+
+@app.route('/api/test/login', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def test_login():
+    """Test login flow."""
+    results = {}
+    
+    # Test 1: Wrong password
+    try:
+        response = requests.post(
+            f"{request.host_url}api/login",
+            json={"username": "admin", "password": "wrong"}
+        )
+        results['wrong_password'] = response.status_code == 401
+    except:
+        results['wrong_password'] = False
+    
+    # Test 2: Correct password
+    try:
+        response = requests.post(
+            f"{request.host_url}api/login",
+            json={"username": "admin", "password": "Admin123!@#"}
+        )
+        results['correct_password'] = response.status_code == 200
+    except:
+        results['correct_password'] = False
+    
+    if all(results.values()):
+        return jsonify({'success': True, 'message': 'Login flow working', 'details': results})
+    return jsonify({'success': False, 'error': 'Login flow failed', 'details': results})
+
+@app.route('/api/test/process_log', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def test_process_log():
+    """Test log processing."""
+    from src.event_severity import parse_auth_log
+    
+    logs = [
+        "Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.99 port 22 ssh2",
+        "Jun 15 14:32:06 server sshd[1234]: Failed password for admin from 10.10.10.100 port 22 ssh2",
+        "10.10.10.200 - - [15/Jun/2026:14:32:16 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+    ]
+    
+    results = []
+    for log in logs:
+        event = parse_auth_log(log)
+        if not event:
+            event = parse_nginx_log(log)
+        if not event:
+            event = parse_port_scan_log(log)
+        results.append({
+            'log': log[:50] + '...',
+            'parsed': event is not None
+        })
+    
+    success = all(r['parsed'] for r in results)
+    return jsonify({
+        'success': success,
+        'message': f'Parsed {len([r for r in results if r["parsed"]])}/{len(results)} logs',
+        'details': results
+    })
+
+@app.route('/api/test/correlation', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def test_correlation():
+    """Test correlation engine."""
+    from src.event_severity import parse_auth_log, parse_nginx_log, parse_port_scan_log
+    
+    logs = [
+        "Jun 15 14:32:01 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
+        "Jun 15 14:32:06 server sshd[1234]: Failed password for admin from 10.10.10.200 port 22 ssh2",
+        "Jun 15 14:32:11 server sshd[1234]: Failed password for root from 10.10.10.200 port 22 ssh2",
+        "10.10.10.200 - - [15/Jun/2026:14:32:16 +0000] \"GET /admin HTTP/1.1\" 404 196 \"-\" \"nmap/7.94\"",
+        "10.10.10.200 - - [15/Jun/2026:14:32:21 +0000] \"GET /login.php?user=admin' OR '1'='1 HTTP/1.1\" 200 4321 \"-\" \"Mozilla/5.0\"",
+    ]
+    
+    events = []
+    for log in logs:
+        event = parse_auth_log(log)
+        if not event:
+            event = parse_nginx_log(log)
+        if not event:
+            event = parse_port_scan_log(log)
+        if event:
+            events.append(event)
+    
+    if not events:
+        return jsonify({'success': False, 'error': 'No events parsed'})
+    
+    correlation_engine._windows.clear()
+    for event in events:
+        correlation_engine.add_event(event)
+    
+    ip = events[0].source_ip
+    correlation_engine.reclassify_window(ip)
+    result = correlation_engine.evaluate_window(ip)
+    
+    score = result.get('risk_score', 0)
+    success = score >= 80
+    
+    return jsonify({
+        'success': success,
+        'message': f'Correlation score: {score}',
+        'score': score,
+        'is_coordinated': result.get('is_coordinated', False)
+    })
+
+@app.route('/api/test/risk_bands', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def test_risk_bands():
+    """Test risk band escalation."""
+    from src.risk_bands import get_band
+    
+    tests = [
+        (5, False, 'INFORMATIONAL'),
+        (25, False, 'WATCH'),
+        (55, False, 'CONTAIN'),
+        (85, False, 'CRITICAL'),
+        (10, True, 'CONTAIN'),  # Known malicious floor
+    ]
+    
+    results = []
+    for score, known, expected in tests:
+        result = get_band(score, known)
+        results.append({
+            'score': score,
+            'known_malicious': known,
+            'expected': expected,
+            'actual': result.band,
+            'passed': result.band == expected
+        })
+    
+    all_passed = all(r['passed'] for r in results)
+    return jsonify({
+        'success': all_passed,
+        'message': f'Passed {len([r for r in results if r["passed"]])}/{len(results)} tests',
+        'details': results
+    })
+
+@app.route('/api/test/audit', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def test_audit():
+    """Test audit log access."""
+    from dashboard.auth import get_audit_logs
+    
+    username = session.get('username')
+    role = session.get('role')
+    
+    try:
+        logs = get_audit_logs(username, role, limit=5)
+        count = len(logs)
+        return jsonify({
+            'success': True,
+            'message': f'Retrieved {count} audit entries',
+            'count': count
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)})
+
+@app.route('/api/test/dogfood', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def test_dogfood():
+    """Test dogfood detection."""
+    from dashboard.auth import record_failed_attempt
+    import time
+    
+    test_user = f"dogfood_{int(time.time())}"
+    ip = "127.0.0.1"
+    
+    results = []
+    for i in range(3):
+        is_locked, duration, attempts = record_failed_attempt(test_user, ip)
+        results.append({
+            'attempt': i + 1,
+            'is_locked': is_locked,
+            'attempts': attempts
+        })
+    
+    # Check if lockout triggered
+    triggered = any(r['is_locked'] for r in results)
+    
+    return jsonify({
+        'success': triggered,
+        'message': f'Lockout triggered after {len([r for r in results if r["is_locked"]])} attempts',
+        'details': results
+    })
+
+@app.route('/api/test/lockout', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def test_lockout():
+    """Test lockout mechanism."""
+    from dashboard.auth import get_lockout_duration
+    
+    tests = [
+        (3, 15),
+        (6, 30),
+        (9, 60),
+        (10, 120),
+    ]
+    
+    results = []
+    for attempts, expected in tests:
+        duration = get_lockout_duration(attempts)
+        results.append({
+            'attempts': attempts,
+            'expected_minutes': expected,
+            'actual_minutes': duration,
+            'passed': duration == expected
+        })
+    
+    all_passed = all(r['passed'] for r in results)
+    return jsonify({
+        'success': all_passed,
+        'message': f'Passed {len([r for r in results if r["passed"]])}/{len(results)} tests',
+        'details': results
+    })
+
+@app.route('/api/test/<test_id>', methods=['POST'])
+@login_required
+@permission_required('manage_users')
+def run_test_by_id(test_id):
+    """Run a specific test by ID."""
+    test_map = {
+        'login': test_login,
+        'process_log': test_process_log,
+        'correlation': test_correlation,
+        'risk_bands': test_risk_bands,
+        'audit': test_audit,
+        'dogfood': test_dogfood,
+        'lockout': test_lockout,
+    }
+    
+    if test_id not in test_map:
+        return jsonify({'success': False, 'error': f'Unknown test: {test_id}'})
+    
+    # Call the test function directly (they all return flask Response objects)
+    return test_map[test_id]()
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port, debug=False)

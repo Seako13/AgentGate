@@ -85,12 +85,14 @@ body {
     font-size: 18px;
 }
 
+/* ── Nav Links ── */
 .nav-links {
     display: flex;
     list-style: none;
-    gap: 4px;
+    gap: 2px;
     flex-wrap: wrap;
     justify-content: flex-end;
+    align-items: center;
 }
 
 .nav-links a {
@@ -98,7 +100,7 @@ body {
     text-decoration: none;
     padding: 6px 12px;
     border-radius: 6px;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -132,6 +134,141 @@ body {
 .nav-links a.active {
     color: #00d4ff;
     background: rgba(0, 212, 255, 0.08);
+}
+
+/* ── Nav Divider ── */
+.nav-divider {
+    color: #1a2a3a;
+    padding: 0 2px;
+    user-select: none;
+    font-size: 14px;
+}
+
+/* ── Navbar User Controls ── */
+.nav-links .user-name {
+    color: #00d4ff;
+    cursor: pointer;
+    padding: 8px 14px;
+    border-radius: 6px;
+    transition: all 0.2s;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.nav-links .user-name:hover {
+    background: rgba(255, 68, 68, 0.1);
+    color: #ff4444;
+}
+
+.nav-links .user-name .logout-hint {
+    display: none;
+    color: #ff4444;
+}
+
+.nav-links .user-name:hover .logout-hint {
+    display: inline;
+}
+
+.nav-links .user-name:hover .user-label {
+    display: none;
+}
+
+.nav-links .login-link {
+    color: #00d4ff !important;
+    font-weight: 700;
+}
+
+.nav-links .login-link:hover {
+    background: rgba(0, 212, 255, 0.1) !important;
+}
+
+.nav-links .login-link::after {
+    display: none;
+}
+
+/* ── Session Timer ── */
+.session-timer {
+    color: #556677;
+    font-size: 11px;
+    padding: 8px 10px;
+    opacity: 0.7;
+    font-weight: 300;
+    letter-spacing: 0.5px;
+}
+
+.session-timer.warning {
+    color: #ffaa00;
+    opacity: 1;
+}
+
+/* ── Logout Link ── */
+.logout-link {
+    color: #ff4444 !important;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 6px;
+    transition: all 0.2s;
+    text-decoration: none;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.logout-link:hover {
+    background: rgba(255, 68, 68, 0.1);
+    color: #ff4444;
+}
+
+.logout-link::after {
+    display: none;
+}
+
+/* ── Role Badge ── */
+.role-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
+.role-super_admin {
+    background: rgba(255, 215, 0, 0.15);
+    color: #ffd700;
+    border: 1px solid rgba(255, 215, 0, 0.3);
+}
+
+.role-analyst {
+    background: rgba(0, 212, 255, 0.15);
+    color: #00d4ff;
+    border: 1px solid rgba(0, 212, 255, 0.3);
+}
+
+.role-read_only {
+    background: rgba(255, 255, 255, 0.08);
+    color: #8899aa;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.role-lea_observer {
+    background: rgba(170, 102, 255, 0.15);
+    color: #aa66ff;
+    border: 1px solid rgba(170, 102, 255, 0.3);
+}
+
+.role-system {
+    background: rgba(170, 102, 255, 0.15);
+    color: #aa66ff;
+    border: 1px solid rgba(170, 102, 255, 0.3);
 }
 
 /* ── Container ─────────────────────────────────────────────────────────── */
@@ -942,4 +1079,18 @@ footer span {
 .locked-action:hover::after {
     content: " — Requires Analyst or higher role";
     color: #8899aa;
+}
+
+/* ── Testing Tab Styling ── */
+.testing-badge {
+    background: rgba(255, 68, 68, 0.15);
+    color: #ff4444;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 8px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-left: 4px;
+    vertical-align: super;
 }
