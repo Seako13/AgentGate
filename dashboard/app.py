@@ -78,7 +78,7 @@ counter = 0
 
 @app.route('/')
 def root():
-    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'pages'), 'dashboard.html')
+    return send_from_directory(os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'pages'), 'index.html')
 
 @app.route('/pages/<path:path>')
 def serve_pages(path):
