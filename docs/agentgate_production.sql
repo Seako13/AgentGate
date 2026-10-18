@@ -137,3 +137,76 @@ SHOW GRANTS FOR 'agentgate_audit'@'%';
 GRANT INSERT ON defaultdb.audit_log TO 'agentgate_audit'@'%';
 FLUSH PRIVILEGES;
 SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 5;
+
+-- ============================================
+-- AGENTGATE — REPORTER & INSIDER THREAT SCHEMA
+-- ============================================
+
+USE defaultdb;
+
+-- ── REPORTER REPORTS ──
+CREATE TABLE IF NOT EXISTS reporter_reports (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    reporter_username VARCHAR(50) NOT NULL,
+    report_type ENUM('LINK', 'MEDIA', 'EMAIL', 'OTHER') NOT NULL,
+    content TEXT NOT NULL,
+    status ENUM('PENDING', 'LEGITIMATE', 'BOGUS', 'DUPLICATE', 'ESCALATED') DEFAULT 'PENDING',
+    assigned_to VARCHAR(50) NULL,
+    reviewed_by VARCHAR(50) NULL,
+    reviewed_at TIMESTAMP NULL,
+    reviewer_notes TEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_reporter (reporter_username),
+    INDEX idx_status (status),
+    INDEX idx_assigned (assigned_to)
+);
+
+-- ── REPORT FILES ──
+CREATE TABLE IF NOT EXISTS report_files (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    report_id INT NOT NULL,
+    original_filename VARCHAR(255) NOT NULL,
+    stored_path VARCHAR(255) NOT NULL,
+    file_size INT NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    scan_status ENUM('PENDING', 'CLEAN', 'SUSPICIOUS', 'MALICIOUS') DEFAULT 'PENDING',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (report_id) REFERENCES reporter_reports(id) ON DELETE CASCADE
+);
+
+-- ── ANNOUNCEMENTS ──
+CREATE TABLE IF NOT EXISTS announcements (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    content TEXT NOT NULL,
+    priority ENUM('INFO', 'WARNING', 'CRITICAL') DEFAULT 'INFO',
+    status ENUM('DRAFT', 'PENDING_APPROVAL', 'PUBLISHED', 'ARCHIVED') DEFAULT 'DRAFT',
+    created_by VARCHAR(50) NOT NULL,
+    approved_by VARCHAR(50) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    approved_at TIMESTAMP NULL,
+    expires_at TIMESTAMP NULL,
+    INDEX idx_status (status),
+    INDEX idx_created_by (created_by)
+);
+
+-- ── INSIDER THREATS ──
+CREATE TABLE IF NOT EXISTS insider_threats (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    bogus_report_count INT DEFAULT 0,
+    flood_flag BOOLEAN DEFAULT FALSE,
+    last_bogus_report TIMESTAMP NULL,
+    flagged_at TIMESTAMP NULL,
+    locked_until TIMESTAMP NULL,
+    risk_score INT DEFAULT 0,
+    reviewed_by VARCHAR(50) NULL,
+    reviewed_at TIMESTAMP NULL,
+    INDEX idx_username (username),
+    INDEX idx_flagged (flagged_at)
+);
+
+-- ── ADD SENIOR_ANALYST TO ROLES (if not exists) ──
+-- Note: ROLES is a Python constant, not a DB column
+-- But we add the role to users table via enum or varchar
+-- (Users table already has role VARCHAR(20))

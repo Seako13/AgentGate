@@ -21,8 +21,10 @@ DB_CONFIG = {
     'ssl': {'ca': os.environ.get('MYSQL_CA_CERT', 'ca.pem')}
 }
 
-ROLES = ['super_admin', 'analyst', 'read_only', 'lea_observer', 'system']
+# ── Updated ROLES ──
+ROLES = ['super_admin', 'senior_analyst', 'analyst', 'read_only', 'lea_observer', 'system']
 
+# ── Updated PERMISSIONS ──
 PERMISSIONS = {
     'super_admin': {
         'view_incidents': True,
@@ -35,7 +37,36 @@ PERMISSIONS = {
         'clear_incidents': True,
         'view_settings': True,
         'change_settings': True,
-        'view_audit_log': True
+        'view_audit_log': True,
+        # New reporter permissions
+        'submit_report': True,
+        'review_report': True,
+        'review_all_reports': True,
+        'create_announcement': True,
+        'approve_announcement': True,
+        'view_insider_threats': True,
+        'lockout_user': True
+    },
+    'senior_analyst': {
+        'view_incidents': True,
+        'validate_incidents': True,
+        'resolve_incidents': True,
+        'approve_actions': True,
+        'add_notes': True,
+        'manage_users': False,
+        'force_retrain': False,
+        'clear_incidents': False,
+        'view_settings': True,
+        'change_settings': False,
+        'view_audit_log': True,
+        # New reporter permissions
+        'submit_report': True,
+        'review_report': True,
+        'review_all_reports': True,
+        'create_announcement': True,
+        'approve_announcement': False,
+        'view_insider_threats': True,
+        'lockout_user': True
     },
     'analyst': {
         'view_incidents': True,
@@ -48,7 +79,15 @@ PERMISSIONS = {
         'clear_incidents': False,
         'view_settings': True,
         'change_settings': False,
-        'view_audit_log': False
+        'view_audit_log': False,
+        # New reporter permissions
+        'submit_report': True,
+        'review_report': True,
+        'review_all_reports': False,
+        'create_announcement': True,
+        'approve_announcement': False,
+        'view_insider_threats': False,
+        'lockout_user': False
     },
     'read_only': {
         'view_incidents': True,
@@ -61,7 +100,15 @@ PERMISSIONS = {
         'clear_incidents': False,
         'view_settings': True,
         'change_settings': False,
-        'view_audit_log': False
+        'view_audit_log': False,
+        # New reporter permissions
+        'submit_report': True,
+        'review_report': False,
+        'review_all_reports': False,
+        'create_announcement': False,
+        'approve_announcement': False,
+        'view_insider_threats': False,
+        'lockout_user': False
     },
     'lea_observer': {
         'view_incidents': True,
@@ -74,10 +121,17 @@ PERMISSIONS = {
         'clear_incidents': False,
         'view_settings': False,
         'change_settings': False,
-        'view_audit_log': True
+        'view_audit_log': True,
+        # New reporter permissions
+        'submit_report': False,
+        'review_report': False,
+        'review_all_reports': False,
+        'create_announcement': False,
+        'approve_announcement': False,
+        'view_insider_threats': False,
+        'lockout_user': False
     },
-
-	'system': {
+    'system': {
         'view_incidents': True,
         'validate_incidents': False,
         'resolve_incidents': False,
@@ -88,10 +142,16 @@ PERMISSIONS = {
         'clear_incidents': False,
         'view_settings': False,
         'change_settings': False,
-        'view_audit_log': False
+        'view_audit_log': False,
+        'submit_report': False,
+        'review_report': False,
+        'review_all_reports': False,
+        'create_announcement': False,
+        'approve_announcement': False,
+        'view_insider_threats': False,
+        'lockout_user': False
     }
 }
-
 # ── Database Helpers ──────────────────────────────────────────────────────
 
 def get_db_connection():

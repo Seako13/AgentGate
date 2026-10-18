@@ -2,6 +2,13 @@
 AgentGate — Backend API Server (Aiven MySQL)
 """
 
+from dashboard.reporter import (
+    submit_report, get_pending_reports, review_report,
+    get_insider_threats, create_announcement,
+    submit_for_approval, approve_announcement,
+    get_announcements, get_pending_announcements
+)
+
 import os
 import sys
 import logging
@@ -1563,6 +1570,166 @@ def demo_attack():
         'dashboard_url': '/pages/dashboard.html'
     })
 
+
+# ── REPORTER ROUTES ──────────────────────────────────────────────────────
+
+@app.route('/api/reporter/submit', methods=['POST'])
+@login_required
+@permission_required('submit_report')
+def reporter_submit():
+    """Submit a report."""
+    data = request.get_json()
+    report_type = data.get('report_type')
+    content = data.get('content')
+    
+    if not report_type or not content:
+        return jsonify({'error': 'Report type and content required'}), 400
+    
+    if report_type not in ['LINK', 'MEDIA', 'EMAIL', 'OTHER']:
+        return jsonify({'error': 'Invalid report type'}), 400
+    
+    username = session.get('username')
+    success, message, report_id = submit_report(username, report_type, content)
+    
+    if success:
+        return jsonify({'success': True, 'message': message, 'report_id': report_id})
+    return jsonify({'error': message}), 400
+
+
+@app.route('/api/reporter/reports', methods=['GET'])
+@login_required
+@permission_required('submit_report')
+def reporter_my_reports():
+    """Get current user's reports."""
+    username = session.get('username')
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Database connection failed'}), 500
+    
+    try:
+        cursor = conn.cursor(pymysql.cursors.DictCursor)
+        cursor.execute(
+            "SELECT * FROM reporter_reports WHERE reporter_username = %s ORDER BY created_at DESC",
+            (username,)
+        )
+        reports = cursor.fetchall()
+        conn.close()
+        return jsonify({'reports': reports})
+    except Exception as e:
+        conn.close()
+        return jsonify({'error': str(e)}), 500
+
+
+# ── REVIEW ROUTES ─────────────────────────────────────────────────────────
+
+@app.route('/api/reports/pending', methods=['GET'])
+@login_required
+@permission_required('review_report')
+def pending_reports():
+    """Get pending reports (role-filtered)."""
+    username = session.get('username')
+    role = session.get('role')
+    reports = get_pending_reports(username, role)
+    return jsonify({'reports': reports})
+
+
+@app.route('/api/reports/review', methods=['POST'])
+@login_required
+@permission_required('review_report')
+def review_report_route():
+    """Review a report."""
+    data = request.get_json()
+    report_id = data.get('report_id')
+    status = data.get('status')
+    notes = data.get('notes')
+    
+    if not report_id or not status:
+        return jsonify({'error': 'Report ID and status required'}), 400
+    
+    username = session.get('username')
+    role = session.get('role')
+    success, message = review_report(report_id, username, role, status, notes)
+    
+    if success:
+        return jsonify({'success': True, 'message': message})
+    return jsonify({'error': message}), 400
+
+
+# ── INSIDER THREAT ROUTES ─────────────────────────────────────────────────
+
+@app.route('/api/insider-threats', methods=['GET'])
+@login_required
+@permission_required('view_insider_threats')
+def insider_threats_route():
+    """Get flagged insider threats."""
+    threats = get_insider_threats()
+    return jsonify({'threats': threats})
+
+
+# ── ANNOUNCEMENT ROUTES ───────────────────────────────────────────────────
+
+@app.route('/api/announcements', methods=['GET'])
+@login_required
+def announcements_route():
+    """Get published announcements."""
+    announcements = get_announcements(active_only=True)
+    return jsonify({'announcements': announcements})
+
+
+@app.route('/api/announcements/create', methods=['POST'])
+@login_required
+@permission_required('create_announcement')
+def create_announcement_route():
+    """Create a draft announcement."""
+    data = request.get_json()
+    title = data.get('title')
+    content = data.get('content')
+    priority = data.get('priority', 'INFO')
+    
+    if not title or not content:
+        return jsonify({'error': 'Title and content required'}), 400
+    
+    username = session.get('username')
+    success, message, ann_id = create_announcement(username, title, content, priority)
+    
+    if success:
+        return jsonify({'success': True, 'message': message, 'announcement_id': ann_id})
+    return jsonify({'error': message}), 400
+
+
+@app.route('/api/announcements/pending', methods=['GET'])
+@login_required
+@permission_required('approve_announcement')
+def pending_announcements_route():
+    """Get announcements pending approval."""
+    announcements = get_pending_announcements()
+    return jsonify({'announcements': announcements})
+
+
+@app.route('/api/announcements/submit/<int:announcement_id>', methods=['POST'])
+@login_required
+@permission_required('create_announcement')
+def submit_announcement_route(announcement_id):
+    """Submit draft for approval."""
+    username = session.get('username')
+    success, message = submit_for_approval(announcement_id, username)
+    
+    if success:
+        return jsonify({'success': True, 'message': message})
+    return jsonify({'error': message}), 400
+
+
+@app.route('/api/announcements/approve/<int:announcement_id>', methods=['POST'])
+@login_required
+@permission_required('approve_announcement')
+def approve_announcement_route(announcement_id):
+    """Approve and publish an announcement."""
+    username = session.get('username')
+    success, message = approve_announcement(announcement_id, username)
+    
+    if success:
+        return jsonify({'success': True, 'message': message})
+    return jsonify({'error': message}), 400
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
