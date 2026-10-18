@@ -1,14 +1,6 @@
 """
 AgentGate — Backend API Server (Aiven MySQL)
 """
-
-from dashboard.reporter import (
-    submit_report, get_pending_reports, review_report,
-    get_insider_threats, create_announcement,
-    submit_for_approval, approve_announcement,
-    get_announcements, get_pending_announcements
-)
-
 import os
 import sys
 import logging
@@ -22,6 +14,14 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from .reporter import (
+    submit_report, get_pending_reports, review_report,
+    get_insider_threats, create_announcement,
+    submit_for_approval, approve_announcement,
+    get_announcements, get_pending_announcements
+)
+
 
 app = Flask(__name__)
 

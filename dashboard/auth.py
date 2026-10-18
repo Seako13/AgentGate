@@ -1,7 +1,6 @@
 """
 AgentGate — Authentication Module (Aiven MySQL)
 """
-
 import os
 import re
 import json

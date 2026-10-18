@@ -2,12 +2,13 @@
 AgentGate — Reporter Module
 Handles report submission, review, and insider threat detection.
 """
-
 import os
 import json
 import pymysql
 from datetime import datetime, timedelta
 from dashboard.auth import get_db_connection
+
+from .auth import get_db_connection
 
 # ── Constants ──────────────────────────────────────────────────────────────
 MAX_REPORTS_PER_HOUR = 5
